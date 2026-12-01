@@ -33,7 +33,13 @@ import { resolveCatalogUserId } from './catalog.js';
 import { createAdminRouter } from './adminRoutes.js';
 import { lookupSupplierForProduct } from './supplierRoutes.js';
 import { fetchActivePromotionForToday } from './promotionRoutes.js';
-import { mapBudget, mapFinancial, sanitizePaymentTerms } from './budgetMappers.js';
+import {
+  QUOTE_TERMS_DEFAULTS,
+  mapBudget,
+  mapFinancial,
+  sanitizeQuoteTerms,
+  sanitizePaymentTerms,
+} from './budgetMappers.js';
 import { createApplicatorUser } from './userProvisioning.js';
 import { createClientUser } from './clientProvisioning.js';
 import { createClientRouter } from './clientRoutes.js';
@@ -577,6 +583,7 @@ app.get('/api/financial-settings', requireUser, requireApplicator, async (req, r
       profitMarginPercentage: 30,
       taxPercentage: 6,
       fixedCosts: 1500,
+      ...QUOTE_TERMS_DEFAULTS,
     });
     return;
   }
@@ -585,17 +592,31 @@ app.get('/api/financial-settings', requireUser, requireApplicator, async (req, r
 
 app.put('/api/financial-settings', requireUser, requireApplicator, async (req, res) => {
   const s = req.body;
+  const terms = sanitizeQuoteTerms(s && typeof s === 'object' ? s : {});
+  // Campo ausente (tela antiga ainda aberta) mantém o valor salvo; null = não mexe.
+  const sent = (key: string) => s && typeof s === 'object' && s[key] !== undefined;
   await pool.query(
     `INSERT INTO financial_settings (
-       user_id, hourly_rate, profit_margin_percentage, tax_percentage, fixed_costs, payment_terms
+       user_id, hourly_rate, profit_margin_percentage, tax_percentage, fixed_costs, payment_terms,
+       quote_validity_days, warranty_months, execution_terms, extra_terms
      )
-     VALUES ($1,$2,$3,$4,$5,$6)
+     VALUES (
+       $1,$2,$3,$4,$5,$6,
+       COALESCE($7::int, ${QUOTE_TERMS_DEFAULTS.quoteValidityDays}),
+       COALESCE($8::int, ${QUOTE_TERMS_DEFAULTS.warrantyMonths}),
+       COALESCE($9::text, '${QUOTE_TERMS_DEFAULTS.executionTerms}'),
+       COALESCE($10::text, '')
+     )
      ON CONFLICT (user_id) DO UPDATE SET
        hourly_rate = EXCLUDED.hourly_rate,
        profit_margin_percentage = EXCLUDED.profit_margin_percentage,
        tax_percentage = EXCLUDED.tax_percentage,
        fixed_costs = EXCLUDED.fixed_costs,
-       payment_terms = EXCLUDED.payment_terms`,
+       payment_terms = EXCLUDED.payment_terms,
+       quote_validity_days = COALESCE($7::int, financial_settings.quote_validity_days),
+       warranty_months = COALESCE($8::int, financial_settings.warranty_months),
+       execution_terms = COALESCE($9::text, financial_settings.execution_terms),
+       extra_terms = COALESCE($10::text, financial_settings.extra_terms)`,
     [
       req.userId,
       s.hourlyRate,
@@ -603,6 +624,10 @@ app.put('/api/financial-settings', requireUser, requireApplicator, async (req, r
       s.taxPercentage,
       s.fixedCosts,
       jsonPaymentTerms(s.paymentTerms),
+      sent('quoteValidityDays') ? terms.quoteValidityDays : null,
+      sent('warrantyMonths') ? terms.warrantyMonths : null,
+      sent('executionTerms') ? terms.executionTerms : null,
+      sent('extraTerms') ? terms.extraTerms : null,
     ],
   );
   res.json({ ok: true });

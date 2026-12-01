@@ -62,6 +62,37 @@ export function digitsOnly(value: string): string {
   return value.replace(/\D/g, '');
 }
 
+/**
+ * WhatsApp do contato. Vindo com "+" (ex.: +41791234567), o número já traz o DDI e
+ * é guardado com o "+", para o link do WhatsApp não confundir com número brasileiro
+ * antigo salvo sem DDI (DDD + número, 10–11 dígitos).
+ */
+export function normalizeWhatsapp(value: string): string {
+  const digits = digitsOnly(value);
+  if (!digits) return '';
+  return value.trim().startsWith('+') ? `+${digits}` : digits;
+}
+
+/**
+ * Brasil (DDI 55, ou número antigo sem DDI): DDD + 8 ou 9 dígitos.
+ * Outros países (E.164): código do país + 6 a 14 dígitos, até 15 dígitos no total.
+ */
+export function whatsappValidationError(whatsapp: string): string | null {
+  const digits = digitsOnly(whatsapp);
+  const hasCountryCode = whatsapp.trim().startsWith('+') || digits.length > 11;
+  if (!hasCountryCode) {
+    return digits.length >= 10 ? null : 'WhatsApp inválido (DDD + 8 ou 9 dígitos)';
+  }
+  if (digits.startsWith('55')) {
+    const national = digits.length - 2;
+    return national >= 10 && national <= 11 ? null : 'WhatsApp inválido (DDD + 8 ou 9 dígitos)';
+  }
+  if (digits.length < 7 || digits.length > 15) {
+    return 'WhatsApp inválido (código do país + 6 a 14 dígitos)';
+  }
+  return null;
+}
+
 function normalizeKey(value: string): string {
   return value
     .normalize('NFD')
@@ -182,7 +213,7 @@ export function normalizeContacts(body: SupplierInput): SupplierContactInput[] {
     for (const contact of body.contacts) {
       const city = String(contact.city ?? '').trim();
       const state = String(contact.state ?? '').trim().toUpperCase();
-      const whatsapp = digitsOnly(String(contact.whatsapp ?? ''));
+      const whatsapp = normalizeWhatsapp(String(contact.whatsapp ?? ''));
       if (!city || !state || !whatsapp) continue;
       result.push({
         id: contact.id,
@@ -216,7 +247,8 @@ function validateSupplierInput(body: SupplierInput): string | null {
   for (const contact of contacts) {
     if (!contact.city.trim()) return 'Cidade do contato é obrigatória';
     if (!BRAZILIAN_UF.has(contact.state)) return `UF inválida: ${contact.state}`;
-    if (contact.whatsapp.length < 10) return 'WhatsApp inválido (mínimo 10 dígitos)';
+    const whatsappError = whatsappValidationError(contact.whatsapp);
+    if (whatsappError) return whatsappError;
   }
 
   return null;
@@ -459,12 +491,6 @@ export function createSupplierAdminRouter(pool: Pool): Router {
       const params: unknown[] = [catalogUserId];
       let whereClause = 'WHERE s.user_id = $1';
 
-      if (statusFilter === 'active') {
-        whereClause += ' AND s.is_active = TRUE';
-      } else if (statusFilter === 'inactive') {
-        whereClause += ' AND s.is_active = FALSE';
-      }
-
       if (q) {
         params.push(`%${q.toLowerCase()}%`);
         const idx = params.length;
@@ -475,11 +501,28 @@ export function createSupplierAdminRouter(pool: Pool): Router {
         )`;
       }
 
+      // Contagem por situação com a busca aplicada, mas sem o filtro de situação.
       const countResult = await pool.query(
-        `SELECT COUNT(*)::int AS count FROM suppliers s ${whereClause}`,
+        `SELECT
+           COUNT(*)::int AS all_count,
+           COUNT(*) FILTER (WHERE s.is_active = TRUE)::int AS active_count,
+           COUNT(*) FILTER (WHERE s.is_active = FALSE)::int AS inactive_count
+         FROM suppliers s ${whereClause}`,
         params,
       );
-      const total = countResult.rows[0].count as number;
+      const countRow = countResult.rows[0] as Record<string, unknown>;
+      const counts = {
+        active: Number(countRow.active_count ?? 0),
+        inactive: Number(countRow.inactive_count ?? 0),
+        all: Number(countRow.all_count ?? 0),
+      };
+      const total = counts[statusFilter];
+
+      if (statusFilter === 'active') {
+        whereClause += ' AND s.is_active = TRUE';
+      } else if (statusFilter === 'inactive') {
+        whereClause += ' AND s.is_active = FALSE';
+      }
 
       const listParams = [...params, limit, offset];
       const listResult = await pool.query(
@@ -509,6 +552,7 @@ export function createSupplierAdminRouter(pool: Pool): Router {
         limit,
         total,
         totalPages: Math.max(1, Math.ceil(total / limit)),
+        counts,
       });
     } catch (e) {
       console.error('[admin/suppliers]', e);

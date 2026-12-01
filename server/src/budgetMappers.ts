@@ -36,6 +36,56 @@ export function sanitizePaymentTerms(value: unknown): PaymentTerms | null {
   };
 }
 
+export const QUOTE_TERMS_DEFAULTS = {
+  quoteValidityDays: 10,
+  warrantyMonths: 6,
+  executionTerms: 'a combinar conforme a agenda',
+  extraTerms: '',
+} as const;
+
+const MAX_EXECUTION_TERMS = 200;
+const MAX_EXTRA_TERMS = 600;
+
+export interface QuoteTerms {
+  quoteValidityDays: number;
+  warrantyMonths: number;
+  executionTerms: string;
+  extraTerms: string;
+}
+
+/** Inteiro dentro de [min, max]; valor ausente ou inválido vira o padrão. */
+function intInRange(value: unknown, min: number, max: number, fallback: number): number {
+  if (value === null || value === undefined || value === '') return fallback;
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+/** Termos do PDF do orçamento: números nos limites, textos aparados e cortados. */
+export function sanitizeQuoteTerms(raw: Record<string, unknown>): QuoteTerms {
+  const execution =
+    typeof raw.executionTerms === 'string'
+      ? raw.executionTerms.replace(/\s+/g, ' ').trim().slice(0, MAX_EXECUTION_TERMS).trim()
+      : '';
+  const extra =
+    typeof raw.extraTerms === 'string'
+      ? raw.extraTerms
+          .replace(/\r\n?/g, '\n')
+          .split('\n')
+          .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+          .filter(Boolean)
+          .join('\n')
+          .slice(0, MAX_EXTRA_TERMS)
+          .trim()
+      : '';
+  return {
+    quoteValidityDays: intInRange(raw.quoteValidityDays, 1, 365, QUOTE_TERMS_DEFAULTS.quoteValidityDays),
+    warrantyMonths: intInRange(raw.warrantyMonths, 0, 120, QUOTE_TERMS_DEFAULTS.warrantyMonths),
+    executionTerms: execution || QUOTE_TERMS_DEFAULTS.executionTerms,
+    extraTerms: extra,
+  };
+}
+
 export function mapFinancial(row: Record<string, unknown>) {
   return {
     hourlyRate: num(row.hourly_rate),
@@ -43,6 +93,12 @@ export function mapFinancial(row: Record<string, unknown>) {
     taxPercentage: num(row.tax_percentage),
     fixedCosts: num(row.fixed_costs),
     paymentTerms: sanitizePaymentTerms(row.payment_terms) ?? undefined,
+    ...sanitizeQuoteTerms({
+      quoteValidityDays: row.quote_validity_days,
+      warrantyMonths: row.warranty_months,
+      executionTerms: row.execution_terms,
+      extraTerms: row.extra_terms,
+    }),
   };
 }
 

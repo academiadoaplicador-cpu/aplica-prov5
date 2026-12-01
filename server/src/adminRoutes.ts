@@ -34,6 +34,39 @@ function adminEmailParam(): string {
   return getAdminEmail() || '__no_admin__';
 }
 
+type ActiveFilter = 'active' | 'inactive' | 'all';
+
+/** Condições fixas (sem input) de situação de conta, usadas em filtro e contagem. */
+const ACTIVE_USER_SQL = 'COALESCE(u.is_active, TRUE) = TRUE';
+const INACTIVE_USER_SQL = 'u.is_active = FALSE';
+
+function activeStatusClause(filter: ActiveFilter): string {
+  if (filter === 'active') return ` AND ${ACTIVE_USER_SQL}`;
+  if (filter === 'inactive') return ` AND ${INACTIVE_USER_SQL}`;
+  return '';
+}
+
+function mapActiveCounts(row: Record<string, unknown> | undefined): Record<ActiveFilter, number> {
+  return {
+    active: Number(row?.active_count ?? 0),
+    inactive: Number(row?.inactive_count ?? 0),
+    all: Number(row?.all_count ?? 0),
+  };
+}
+
+/**
+ * Grupos de situação do orçamento aceitos em `status` na listagem do admin
+ * (mesmas abas do histórico do aplicador). Um status avulso continua aceito.
+ */
+const BUDGET_STATUS_GROUPS = {
+  abertos: ['Pendente', 'Proposta aguardando aceite'],
+  aprovados: ['Aprovado'],
+  finalizados: ['Finalizado'],
+  cancelados: ['Cancelado'],
+} as const;
+type BudgetStatusGroup = keyof typeof BUDGET_STATUS_GROUPS;
+const BUDGET_TYPES = ['Automotivo', 'Decorativo'] as const;
+
 async function isApplicatorUser(pool: Pool, userId: string): Promise<boolean> {
   const result = await pool.query('SELECT email, role FROM users WHERE id = $1', [userId]);
   if (result.rows.length === 0) return false;
@@ -267,11 +300,6 @@ export function createAdminRouter(pool: Pool): Router {
 
       const params: unknown[] = [adminEmail];
       let searchClause = '';
-      if (statusFilter === 'active') {
-        searchClause += ' AND COALESCE(u.is_active, TRUE) = TRUE';
-      } else if (statusFilter === 'inactive') {
-        searchClause += ' AND u.is_active = FALSE';
-      }
       if (q) {
         params.push(`%${q.toLowerCase()}%`);
         const idx = params.length;
@@ -282,14 +310,20 @@ export function createAdminRouter(pool: Pool): Router {
         )`;
       }
 
+      // Contagem por situação com a busca aplicada, mas sem o filtro de situação.
       const countResult = await pool.query(
-        `SELECT COUNT(*)::int AS count
+        `SELECT
+           COUNT(*)::int AS all_count,
+           COUNT(*) FILTER (WHERE ${ACTIVE_USER_SQL})::int AS active_count,
+           COUNT(*) FILTER (WHERE ${INACTIVE_USER_SQL})::int AS inactive_count
          FROM users u
          LEFT JOIN applicator_profiles p ON p.user_id = u.id
          WHERE LOWER(u.email) != LOWER($1) AND u.role = 'applicator'${searchClause}`,
         params,
       );
-      const total = countResult.rows[0].count as number;
+      const counts = mapActiveCounts(countResult.rows[0]);
+      const total = counts[statusFilter];
+      searchClause += activeStatusClause(statusFilter);
 
       params.push(limit, offset);
       const limitIdx = params.length - 1;
@@ -336,6 +370,7 @@ export function createAdminRouter(pool: Pool): Router {
         limit,
         total,
         totalPages: Math.max(1, Math.ceil(total / limit)),
+        counts,
       });
     } catch (e) {
       console.error('[admin/users]', e);
@@ -860,11 +895,6 @@ export function createAdminRouter(pool: Pool): Router {
 
       const params: unknown[] = [];
       let filterClause = '';
-      if (statusFilter === 'active') {
-        filterClause += ' AND COALESCE(u.is_active, TRUE) = TRUE';
-      } else if (statusFilter === 'inactive') {
-        filterClause += ' AND u.is_active = FALSE';
-      }
       if (q) {
         params.push(`%${q.toLowerCase()}%`);
         const idx = params.length;
@@ -876,14 +906,20 @@ export function createAdminRouter(pool: Pool): Router {
         )`;
       }
 
+      // Contagem por situação com a busca aplicada, mas sem o filtro de situação.
       const countResult = await pool.query(
-        `SELECT COUNT(*)::int AS count
+        `SELECT
+           COUNT(*)::int AS all_count,
+           COUNT(*) FILTER (WHERE ${ACTIVE_USER_SQL})::int AS active_count,
+           COUNT(*) FILTER (WHERE ${INACTIVE_USER_SQL})::int AS inactive_count
          FROM users u
          LEFT JOIN client_profiles c ON c.user_id = u.id
          WHERE u.role = 'client'${filterClause}`,
         params,
       );
-      const total = countResult.rows[0].count as number;
+      const counts = mapActiveCounts(countResult.rows[0]);
+      const total = counts[statusFilter];
+      filterClause += activeStatusClause(statusFilter);
 
       params.push(limit, offset);
       const limitIdx = params.length - 1;
@@ -915,6 +951,7 @@ export function createAdminRouter(pool: Pool): Router {
         limit,
         total,
         totalPages: Math.max(1, Math.ceil(total / limit)),
+        counts,
       });
     } catch (e) {
       console.error('[admin/clients]', e);
@@ -936,14 +973,6 @@ export function createAdminRouter(pool: Pool): Router {
         params.push(req.query.userId.trim());
         filters.push(`b.user_id = $${params.length}`);
       }
-      if (typeof req.query.status === 'string' && req.query.status.trim()) {
-        params.push(req.query.status.trim());
-        filters.push(`b.status = $${params.length}`);
-      }
-      if (typeof req.query.type === 'string' && req.query.type.trim()) {
-        params.push(req.query.type.trim());
-        filters.push(`b.type = $${params.length}`);
-      }
       if (typeof req.query.from === 'string' && req.query.from.trim()) {
         params.push(req.query.from.trim());
         filters.push(`b.date >= $${params.length}`);
@@ -952,17 +981,66 @@ export function createAdminRouter(pool: Pool): Router {
         params.push(req.query.to.trim());
         filters.push(`b.date <= $${params.length}`);
       }
+      const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+      if (q) {
+        params.push(`%${q.toLowerCase()}%`);
+        const idx = params.length;
+        filters.push(`(
+          LOWER(COALESCE(b.customer_name, '')) LIKE $${idx}
+          OR LOWER(COALESCE(u.business_name, '')) LIKE $${idx}
+          OR LOWER(COALESCE(b.vehicle_model, '')) LIKE $${idx}
+          OR LOWER(COALESCE(b.appliance_model, '')) LIKE $${idx}
+        )`);
+      }
 
-      const whereClause = filters.join(' AND ');
+      // Status e tipo ficam fora do WHERE base: cada contagem ignora o próprio filtro.
+      let statusCond = 'TRUE';
+      const statusParam = typeof req.query.status === 'string' ? req.query.status.trim() : '';
+      if (statusParam) {
+        const group = BUDGET_STATUS_GROUPS[statusParam as BudgetStatusGroup] as readonly string[] | undefined;
+        params.push(group ? [...group] : [statusParam]);
+        statusCond = `b.status = ANY($${params.length}::text[])`;
+      }
+      let typeCond = 'TRUE';
+      if (typeof req.query.type === 'string' && req.query.type.trim()) {
+        params.push(req.query.type.trim());
+        typeCond = `b.type = $${params.length}`;
+      }
+
+      // Parâmetros só da contagem: o pg recusa parâmetros que a consulta da lista não usa.
+      const countParams: unknown[] = [...params];
+      const groupCountSql = (Object.keys(BUDGET_STATUS_GROUPS) as BudgetStatusGroup[]).map((key) => {
+        countParams.push([...BUDGET_STATUS_GROUPS[key]]);
+        return `COUNT(*) FILTER (WHERE ${typeCond} AND b.status = ANY($${countParams.length}::text[]))::int AS status_${key}`;
+      });
+      const typeCountSql = BUDGET_TYPES.map((budgetType, i) => {
+        countParams.push(budgetType);
+        return `COUNT(*) FILTER (WHERE ${statusCond} AND b.type = $${countParams.length})::int AS type_${i}`;
+      });
 
       const countResult = await pool.query(
-        `SELECT COUNT(*)::int AS count
+        `SELECT
+           COUNT(*) FILTER (WHERE ${statusCond} AND ${typeCond})::int AS total,
+           COALESCE(SUM(b.total_price) FILTER (WHERE ${statusCond} AND ${typeCond}), 0)::float AS total_value,
+           COUNT(*) FILTER (WHERE ${typeCond})::int AS status_all,
+           ${groupCountSql.join(',\n           ')},
+           COUNT(*) FILTER (WHERE ${statusCond})::int AS type_all,
+           ${typeCountSql.join(',\n           ')}
          FROM budgets b
          INNER JOIN users u ON u.id = b.user_id
-         WHERE ${whereClause}`,
-        params,
+         WHERE ${filters.join(' AND ')}`,
+        countParams,
       );
-      const total = countResult.rows[0].count as number;
+      const stats = countResult.rows[0] as Record<string, unknown>;
+      const total = Number(stats.total);
+      const counts: Record<string, number> = { all: Number(stats.status_all) };
+      for (const key of Object.keys(BUDGET_STATUS_GROUPS)) counts[key] = Number(stats[`status_${key}`]);
+      const typeCounts: Record<string, number> = { all: Number(stats.type_all) };
+      BUDGET_TYPES.forEach((budgetType, i) => {
+        typeCounts[budgetType] = Number(stats[`type_${i}`]);
+      });
+
+      const whereClause = [...filters, statusCond, typeCond].join(' AND ');
 
       params.push(limit, offset);
       const limitIdx = params.length - 1;
@@ -988,6 +1066,9 @@ export function createAdminRouter(pool: Pool): Router {
         limit,
         total,
         totalPages: Math.max(1, Math.ceil(total / limit)),
+        counts,
+        typeCounts,
+        totalValue: Number(stats.total_value) || 0,
       });
     } catch (e) {
       console.error('[admin/budgets]', e);

@@ -17,6 +17,7 @@ import {
   sanitizeProductLinks,
   type SupplierContactInput,
   type SupplierInput,
+  whatsappValidationError,
 } from './supplierRoutes.js';
 
 /**
@@ -103,7 +104,8 @@ function validateContacts(contacts: SupplierContactInput[]): string | null {
   for (const contact of contacts) {
     if (!contact.city.trim()) return 'Cidade do contato é obrigatória';
     if (!BRAZILIAN_UF.has(contact.state)) return `UF inválida: ${contact.state}`;
-    if (contact.whatsapp.length < 10) return 'WhatsApp inválido (mínimo 10 dígitos)';
+    const phoneError = whatsappValidationError(contact.whatsapp);
+    if (phoneError) return phoneError;
   }
   return null;
 }
