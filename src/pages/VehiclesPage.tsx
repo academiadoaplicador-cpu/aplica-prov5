@@ -1,14 +1,17 @@
-import { useState, useEffect, useMemo } from 'react';
-import { Plus, FileSpreadsheet, Download, FileDown } from 'lucide-react';
+import { useState, useEffect, useMemo, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Plus, CarFront, CircleAlert, CircleCheck, LayoutList } from 'lucide-react';
 import { databaseService } from '../services/databaseService';
 import { Vehicle, VehicleSize } from '../types';
 import { generateId } from '../lib/utils';
 import PageHeader from '../components/settings/PageHeader';
-import PageButton from '../components/settings/PageButton';
 import PagePanel from '../components/settings/PagePanel';
-import { EmptyCatalog, ImportFeedback } from '../components/settings/SettingsBlock';
+import { EmptyCatalog, ImportFeedback, SpreadsheetActions } from '../components/settings/SettingsBlock';
+import Button from '../components/ui/Button';
+import { Select, Tabs, useConfirm } from '../components/ui';
+import { cn } from '../lib/utils';
 import ImportProgressBar from '../components/settings/ImportProgressBar';
-import VehicleCatalogTable from '../components/settings/VehicleCatalogTable';
+import VehicleCatalogTable, { vehicleMatchesSearch } from '../components/settings/VehicleCatalogTable';
 import VehicleImportPreviewModal from '../components/settings/VehicleImportPreviewModal';
 import VehicleFormPanel from '../components/settings/VehicleFormPanel';
 import { mergeVehicles, parseVehiclesFromExcel, type VehicleImportResult } from '../utils/vehicleImport';
@@ -17,8 +20,52 @@ import { downloadVehiclesCatalog } from '../utils/vehicleExport';
 import { isVehicleMeasurementsComplete } from '../utils/vehiclePartsUtils';
 import { useImportPreviewFlow } from '../hooks/useImportPreviewFlow';
 
+/** Abas pela situação das medidas das peças. */
+type MeasureTab = 'todos' | 'completas' | 'incompletas';
+
+const MEASURE_TABS: { value: MeasureTab; label: ReactNode; icon: ReactNode }[] = [
+  { value: 'todos', label: 'Todos', icon: <LayoutList /> },
+  {
+    value: 'completas',
+    // No celular o rótulo encurta para as três abas caberem.
+    label: (
+      <>
+        <span className="sm:hidden">Completas</span>
+        <span className="hidden sm:inline">Medidas completas</span>
+      </>
+    ),
+    icon: <CircleCheck />,
+  },
+  {
+    value: 'incompletas',
+    label: (
+      <>
+        <span className="sm:hidden">Incompletas</span>
+        <span className="hidden sm:inline">Medidas incompletas</span>
+      </>
+    ),
+    icon: <CircleAlert />,
+  },
+];
+
+function matchesMeasureTab(vehicle: Vehicle, tab: MeasureTab): boolean {
+  if (tab === 'todos') return true;
+  return isVehicleMeasurementsComplete(vehicle) === (tab === 'completas');
+}
+
+/** Filtros guardados na URL (?medidas=incompletas&fabricante=BYD). */
+type VehicleFilterParam = 'medidas' | 'fabricante';
+
+/** Ícone das abas só a partir do tablet: no celular as abas precisam caber. */
+function TabIcon({ children }: { children: ReactNode }) {
+  return <span className="hidden sm:inline-flex">{children}</span>;
+}
+
 export default function VehiclesPage() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const { confirm, dialog } = useConfirm();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchTerm, setSearchTerm] = useState('');
   const [panelVehicle, setPanelVehicle] = useState<Vehicle | null>(null);
   const [isNewVehicle, setIsNewVehicle] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -57,6 +104,69 @@ export default function VehiclesPage() {
     return () => clearTimeout(timer);
   }, [highlightId]);
 
+  const measureParam = searchParams.get('medidas');
+  const measureTab: MeasureTab = MEASURE_TABS.some((t) => t.value === measureParam)
+    ? (measureParam as MeasureTab)
+    : 'todos';
+  const makeParam = searchParams.get('fabricante') ?? '';
+
+  const makes = useMemo(
+    () =>
+      Array.from(new Set(vehicles.map((v) => v.make.trim()).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }),
+      ),
+    [vehicles],
+  );
+  const makeFilter = makes.includes(makeParam) ? makeParam : '';
+
+  /** Atualiza vários filtros de uma vez (chamadas seguidas ao setSearchParams se sobrescrevem). */
+  const setFilters = (patch: Partial<Record<VehicleFilterParam, string>>) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const [key, value] of Object.entries(patch)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  const hasFilters = measureTab !== 'todos' || makeFilter !== '';
+  const clearFilters = () => setFilters({ medidas: '', fabricante: '' });
+
+  // Busca primeiro; a contagem de cada filtro considera a busca e o outro filtro.
+  const searchedVehicles = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    return term ? vehicles.filter((v) => vehicleMatchesSearch(v, term)) : vehicles;
+  }, [vehicles, searchTerm]);
+
+  const visibleVehicles = useMemo(
+    () =>
+      searchedVehicles.filter(
+        (v) => (!makeFilter || v.make.trim() === makeFilter) && matchesMeasureTab(v, measureTab),
+      ),
+    [searchedVehicles, makeFilter, measureTab],
+  );
+
+  const measureCounts = useMemo(() => {
+    const ofMake = searchedVehicles.filter((v) => !makeFilter || v.make.trim() === makeFilter);
+    return Object.fromEntries(
+      MEASURE_TABS.map((t) => [t.value, ofMake.filter((v) => matchesMeasureTab(v, t.value)).length]),
+    ) as Record<MeasureTab, number>;
+  }, [searchedVehicles, makeFilter]);
+
+  const makeCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const v of searchedVehicles) {
+      if (!matchesMeasureTab(v, measureTab)) continue;
+      const make = v.make.trim();
+      counts.set(make, (counts.get(make) ?? 0) + 1);
+    }
+    return counts;
+  }, [searchedVehicles, measureTab]);
+  const makeTotal = Array.from(makeCounts.values()).reduce((sum, n) => sum + n, 0);
+
   const addVehicle = () => {
     setPanelVehicle({
       id: generateId(),
@@ -87,20 +197,38 @@ export default function VehiclesPage() {
     setImportStatus(isNewVehicle ? `Veículo ${label} cadastrado.` : `Veículo ${label} atualizado.`);
     setImportErrors([]);
     setPanelVehicle(null);
+    // Mostra o registro salvo: tira os filtros que o esconderiam.
+    const patch: Partial<Record<VehicleFilterParam, string>> = {};
+    if (makeFilter && saved.make.trim() !== makeFilter) patch.fabricante = '';
+    if (!matchesMeasureTab(saved, measureTab)) patch.medidas = '';
+    if (Object.keys(patch).length > 0) setFilters(patch);
     setHighlightId(saved.id);
   };
 
   const removeVehicle = async (id: string) => {
     const vehicle = vehicles.find((v) => v.id === id);
-    if (!vehicle || !confirm(`Excluir o veículo ${vehicle.make} ${vehicle.model} (${vehicle.year})?`)) {
-      return;
-    }
+    if (!vehicle) return;
+    const confirmed = await confirm({
+      title: 'Excluir veículo?',
+      description: (
+        <>
+          O veículo{' '}
+          <strong className="text-slate-200">
+            {vehicle.make} {vehicle.model} ({vehicle.year})
+          </strong>{' '}
+          será removido do catálogo, com as medidas cadastradas.
+        </>
+      ),
+      confirmLabel: 'Excluir veículo',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     await databaseService.deleteVehicle(id);
     setVehicles((prev) => prev.filter((v) => v.id !== id));
   };
 
   return (
-    <div className="space-y-6 w-full pb-20">
+    <div className="space-y-6">
       <input
         ref={fileInputRef}
         type="file"
@@ -157,41 +285,30 @@ export default function VehiclesPage() {
       />
 
       <PageHeader
-        title="Base de Veículos"
-        description="Gerencie modelos e medidas por peça para orçamentos automotivos"
+        title="Base de veículos"
         actions={
           <>
-            <PageButton
-              variant="secondary"
-              icon={<Download size={16} />}
-              onClick={() => downloadVehiclesTemplate()}
+            <SpreadsheetActions
+              itemLabel="veículos"
+              importing={isParsingFile}
+              exportDisabled={vehicles.length === 0}
+              onDownloadTemplate={() => downloadVehiclesTemplate()}
+              onExport={() => downloadVehiclesCatalog(vehicles)}
+              onImport={() => fileInputRef.current?.click()}
+            />
+            <Button
+              variant="primary"
+              icon={<Plus />}
+              onClick={addVehicle}
+              className="max-sm:order-first max-sm:basis-full"
             >
-              Baixar modelo
-            </PageButton>
-            <PageButton
-              variant="secondary"
-              icon={<FileDown size={16} />}
-              disabled={vehicles.length === 0}
-              onClick={() => downloadVehiclesCatalog(vehicles)}
-            >
-              Exportar catálogo
-            </PageButton>
-            <PageButton
-              variant="secondary"
-              icon={<FileSpreadsheet size={16} />}
-              loading={isParsingFile}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Importar planilha
-            </PageButton>
-            <PageButton variant="primary" icon={<Plus size={16} />} onClick={addVehicle}>
               Novo veículo
-            </PageButton>
+            </Button>
           </>
         }
         footer={
           importStatus || (isParsingFile && parseProgress > 0) ? (
-            <div className="space-y-2">
+            <div className="space-y-3">
               {isParsingFile && parseProgress > 0 && (
                 <ImportProgressBar progress={parseProgress} label="Lendo planilha…" size="sm" />
               )}
@@ -208,14 +325,63 @@ export default function VehiclesPage() {
         onSave={handleSaveVehicle}
       />
 
+      {vehicles.length > 0 && (
+        <Tabs<MeasureTab>
+          aria-label="Filtrar pela situação das medidas"
+          className="gap-4 sm:gap-6"
+          value={measureTab}
+          onChange={(tab) => setFilters({ medidas: tab === 'todos' ? '' : tab })}
+          items={MEASURE_TABS.map((t) => ({
+            value: t.value,
+            label: t.label,
+            icon: <TabIcon>{t.icon}</TabIcon>,
+            count: measureCounts[t.value],
+          }))}
+        />
+      )}
+
       <PagePanel>
         {vehicles.length === 0 ? (
-          <div className="p-8">
-            <EmptyCatalog message="Nenhum veículo cadastrado. Baixe o modelo, preencha e importe — ou clique em Novo veículo." />
-          </div>
+          <EmptyCatalog
+            icon={<CarFront />}
+            title="Nenhum veículo cadastrado"
+            message="Importe a planilha de veículos (o modelo está no menu Planilha) ou cadastre o primeiro veículo."
+            action={
+              <Button variant="primary" icon={<Plus />} onClick={addVehicle}>
+                Novo veículo
+              </Button>
+            }
+          />
         ) : (
           <VehicleCatalogTable
-            vehicles={vehicles}
+            vehicles={visibleVehicles}
+            totalCount={vehicles.length}
+            query={searchTerm}
+            onQueryChange={setSearchTerm}
+            filtersActive={hasFilters}
+            onClearFilters={clearFilters}
+            toolbar={
+              makes.length > 1 ? (
+                <div className="sm:col-span-2 lg:w-56">
+                  <Select
+                    aria-label="Fabricante"
+                    title="Fabricante"
+                    value={makeFilter}
+                    onChange={(e) => setFilters({ fabricante: e.target.value })}
+                    className={cn(makeFilter && 'border-brand-500/60')}
+                  >
+                    <option value="">Todos os fabricantes ({makeTotal})</option>
+                    {makes
+                      .filter((make) => makeCounts.has(make) || make === makeFilter)
+                      .map((make) => (
+                        <option key={make} value={make}>
+                          {make} ({makeCounts.get(make) ?? 0})
+                        </option>
+                      ))}
+                  </Select>
+                </div>
+              ) : undefined
+            }
             highlightId={highlightId}
             onEdit={editVehicle}
             onRemove={(id) => void removeVehicle(id)}
@@ -223,6 +389,8 @@ export default function VehiclesPage() {
           />
         )}
       </PagePanel>
+
+      {dialog}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { Loader2, Search } from 'lucide-react';
 import { ApplicatorAddress, formatCepInput } from '../types/address';
 import { fetchAddressByCep } from '../services/viaCep';
 import { cn } from '../lib/utils';
+import { buttonClass, errorClass, inputClass as uiInputClass, labelClass as uiLabelClass } from './ui';
 
 interface AddressFieldsProps {
   value: ApplicatorAddress;
@@ -15,11 +16,8 @@ export function AddressFields({ value, onChange, inputClass, labelClass }: Addre
   const [cepLoading, setCepLoading] = useState(false);
   const [cepError, setCepError] = useState('');
 
-  const baseInput = cn(
-    'w-full h-10 bg-slate-950 border border-slate-800 rounded-xl px-4 text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent placeholder:text-slate-600',
-    inputClass,
-  );
-  const label = cn('text-xs text-slate-500 mb-2 block font-mono', labelClass);
+  const baseInput = cn(uiInputClass, inputClass);
+  const label = cn(uiLabelClass, labelClass);
 
   const patch = (partial: Partial<ApplicatorAddress>) => onChange({ ...value, ...partial });
 
@@ -71,13 +69,20 @@ export function AddressFields({ value, onChange, inputClass, labelClass }: Addre
             type="button"
             onClick={lookupCep}
             disabled={cepLoading}
-            className="shrink-0 h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 disabled:opacity-50"
+            aria-busy={cepLoading || undefined}
+            className={buttonClass('secondary', 'md', 'shrink-0')}
           >
-            {cepLoading ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
-            Buscar
+            {cepLoading ? <Loader2 className="animate-spin" /> : <Search />}
+            Buscar CEP
           </button>
         </div>
-        {cepError && <p className="text-xs text-red-400 mt-1">{cepError}</p>}
+        {cepError ? (
+          <p className={errorClass} role="alert">
+            {cepError}
+          </p>
+        ) : (
+          <p className="mt-1.5 text-xs text-slate-500">Preenchemos rua, bairro e cidade a partir do CEP.</p>
+        )}
       </div>
 
       <div>
@@ -86,7 +91,7 @@ export function AddressFields({ value, onChange, inputClass, labelClass }: Addre
           type="text"
           value={value.street}
           onChange={(e) => patch({ street: e.target.value })}
-          placeholder="Rua, avenida..."
+          placeholder="Rua, avenida…"
           className={baseInput}
         />
       </div>
@@ -108,7 +113,7 @@ export function AddressFields({ value, onChange, inputClass, labelClass }: Addre
             type="text"
             value={value.addressComplement}
             onChange={(e) => patch({ addressComplement: e.target.value })}
-            placeholder="Apto, sala, bloco..."
+            placeholder="Apto, sala, bloco…"
             className={baseInput}
           />
         </div>
@@ -153,7 +158,8 @@ export function AddressFields({ value, onChange, inputClass, labelClass }: Addre
           type="text"
           value={value.stateName}
           readOnly
-          className={cn(baseInput, 'opacity-70 cursor-not-allowed')}
+          tabIndex={-1}
+          className={cn(baseInput, 'bg-slate-900/60 text-slate-400 cursor-default hover:border-slate-700/80')}
         />
       </div>
 

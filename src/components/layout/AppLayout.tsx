@@ -1,22 +1,27 @@
-import { useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useMemo, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   BookOpen,
   Calculator,
-  History,
-  Inbox,
-  LogOut,
   Car,
+  CarFront,
+  FileText,
   Home,
+  Inbox,
   LayoutDashboard,
-  User as UserIcon,
-  Package,
-  Refrigerator,
+  Loader2,
+  LogOut,
   Megaphone,
-  MoreHorizontal,
+  Menu,
+  Package,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Refrigerator,
   Search,
   Shield,
   Truck,
+  User as UserIcon,
+  X,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Promotion, User } from '../../types';
@@ -24,7 +29,6 @@ import { databaseService } from '../../services/databaseService';
 import { ROUTES } from '../../routes/paths';
 import { cn } from '../../lib/utils';
 import PromotionPopup, { alreadyShownToday, markShownToday } from '../PromotionPopup';
-import { AvailabilityToggle } from '../../pages/RegionRequestsPage';
 import { applicatorService } from '../../services/applicatorService';
 import {
   MobileBottomExtrasProvider,
@@ -32,6 +36,7 @@ import {
 } from '../../contexts/MobileBottomExtrasContext';
 import { CalculatorModeProvider, useCalculatorMode, type CalculatorMode } from '../../contexts/CalculatorModeContext';
 import AppMainContent from './AppMainContent';
+import ThemeToggle from '../ThemeToggle';
 
 interface AppLayoutProps {
   user: User;
@@ -68,7 +73,7 @@ function getMobilePageTitle(pathname: string): string {
   if (pathname.startsWith(ROUTES.costs)) return 'Custos';
   if (pathname.startsWith(ROUTES.automotive)) return 'Novo orçamento';
   if (pathname.startsWith(ROUTES.decorative)) return 'Novo orçamento';
-  if (pathname.startsWith(ROUTES.orcamento)) return 'Orçamento';
+  if (pathname.startsWith(ROUTES.orcamento)) return 'Orçamentos';
   if (pathname.startsWith(ROUTES.profile)) return 'Perfil';
   if (pathname.startsWith(ROUTES.catalog)) return 'Catálogo';
   if (pathname.startsWith(ROUTES.vehiclesBase)) return 'Base de Veículos';
@@ -131,7 +136,7 @@ function buildMoreMenuItems(user: User): MoreMenuEntry[] {
       },
       {
         to: ROUTES.vehiclesBase,
-        icon: <Car size={20} />,
+        icon: <CarFront size={20} />,
         label: 'Base de Veículos',
         searchTerms: 'veículos carros base automotivo',
       },
@@ -170,7 +175,47 @@ export default function AppLayout({ user, onLogout }: AppLayoutProps) {
   );
 }
 
+const SIDEBAR_STORAGE_KEY = 'aplica:sidebar-recolhida';
+
+/** Barra lateral recolhida (só ícones) no desktop. */
+const SidebarCollapsedContext = createContext(false);
+
+function useSidebarCollapsed() {
+  return useContext(SidebarCollapsedContext);
+}
+
 function AppLayoutShell({ user, onLogout }: AppLayoutProps) {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = useCallback(() => {
+    setSidebarCollapsed((current) => {
+      const next = !current;
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        /* sem localStorage: só não lembra a escolha */
+      }
+      return next;
+    });
+  }, []);
+
+  // Atalho Ctrl+B (ou Cmd+B) para recolher/expandir.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggleSidebar]);
+
   const bottomExtras = useMobileBottomExtrasContent();
   const { mode: calculatorMode, appPath } = useCalculatorMode();
   const navigate = useNavigate();
@@ -278,111 +323,107 @@ function AppLayoutShell({ user, onLogout }: AppLayoutProps) {
       <button
         type="button"
         aria-label="Fechar menu"
+        tabIndex={moreOpen ? 0 : -1}
         onClick={closeMore}
         className={cn(
-          'fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-sm transition-opacity duration-200 lg:hidden',
+          'scrim fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-sm transition-opacity duration-200 lg:hidden',
           moreOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none',
         )}
       />
 
       {/* Desktop sidebar */}
+      <SidebarCollapsedContext.Provider value={sidebarCollapsed}>
       <aside
         className={cn(
-          'hidden lg:flex',
-          'w-64 bg-slate-950/50 backdrop-blur-xl border-r border-slate-900',
-          'flex-col h-full min-h-0 shrink-0',
+          'relative hidden lg:flex shrink-0 flex-col h-full min-h-0 border-r border-slate-800/70 bg-slate-950',
+          'transition-[width] duration-200 ease-out motion-reduce:transition-none',
+          sidebarCollapsed ? 'w-[72px]' : 'w-64',
         )}
       >
-        <div className="p-6 border-b border-slate-900 flex items-center gap-3 min-w-0">
-          <img
-            src="/login.png"
-            alt="Aplica PRO"
-            className="w-10 h-10 rounded-lg object-contain shrink-0"
-            draggable={false}
-          />
-          <div className="min-w-0">
-            <h1 className="font-bold text-lg tracking-tight text-white leading-none">Aplica Pro</h1>
-            <span className="text-[10px] text-indigo-400 font-mono tracking-widest uppercase">
-              Instalação Inteligente
-            </span>
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          aria-label={sidebarCollapsed ? 'Expandir menu' : 'Recolher menu'}
+          aria-expanded={!sidebarCollapsed}
+          title={sidebarCollapsed ? 'Expandir menu (Ctrl+B)' : 'Recolher menu (Ctrl+B)'}
+          className="absolute -right-3 top-[22px] z-20 grid size-6 place-items-center rounded-full border border-slate-700 bg-slate-900 text-slate-400 shadow-(--shadow-card) transition-colors hover:border-slate-500 hover:text-white focus-visible:outline-2 focus-visible:outline-brand-500"
+        >
+          {sidebarCollapsed ? <PanelLeftOpen size={13} /> : <PanelLeftClose size={13} />}
+        </button>
 
-        <nav className="flex-1 min-h-0 p-4 space-y-1 overflow-y-auto">
-          <NavItem to={ROUTES.dashboard} icon={<LayoutDashboard size={20} />} label="Início" />
-          <NavItem to={ROUTES.costs} icon={<Calculator size={20} />} label="Custos" />
-          <NavItem
-            to={ROUTES.regionRequests}
-            icon={<Inbox size={20} />}
-            label="Pedidos"
-            badge={openRequestCount}
-          />
-          <div className="pt-4 pb-2 px-3">
-            <span className="text-[10px] text-slate-500 font-mono tracking-widest uppercase">Calculadoras</span>
-          </div>
-          <NavCalculatorItem mode="automotive" icon={<Car size={20} />} label="Automotivo" />
-          <NavCalculatorItem mode="decorative" icon={<Home size={20} />} label="Decorativo" />
-          <div className="pt-4 pb-2 px-3">
-            <span className="text-[10px] text-slate-500 font-mono tracking-widest uppercase">Recursos</span>
-          </div>
-          <NavItem to={ROUTES.guiaTecnico} icon={<BookOpen size={20} />} label="Guia Técnico" />
-          <div className="pt-4 pb-2 px-3">
-            <span className="text-[10px] text-slate-500 font-mono tracking-widest uppercase">Gestão</span>
-          </div>
-          {user.isAdmin && (
-            <>
-              <NavItem to={ROUTES.admin.home} icon={<Shield size={20} />} label="Administração" />
-              <NavItem to={ROUTES.admin.promotions} icon={<Megaphone size={20} />} label="Promoções" />
-              <NavItem to={ROUTES.catalog} icon={<Package size={20} />} label="Catálogo Profissional" />
-              <NavItem to={ROUTES.vehiclesBase} icon={<Car size={20} />} label="Base de Veículos" />
-              <NavItem to={ROUTES.appliancesBase} icon={<Refrigerator size={20} />} label="Base de Eletros" />
-            </>
-          )}
-          <NavItem to={ROUTES.orcamento} icon={<History size={20} />} label="Orçamento" />
-        </nav>
-
-        <div className="mt-auto shrink-0 p-4 border-t border-slate-900 space-y-1">
-          {!user.isAdmin && (
-            <div className="pb-2">
-              <AvailabilityToggle
-                available={availability}
-                loading={availabilityLoading}
-                onToggle={() => void toggleAvailability()}
-                className="w-full justify-center"
-              />
-              <p className="mt-1.5 px-1 text-[10px] text-slate-600 leading-snug">
-                {availability
-                  ? 'Recebendo pedidos da sua cidade.'
-                  : 'Offline — pedidos novos não chegam.'}
-              </p>
-            </div>
-          )}
-          <NavItem to={ROUTES.profile} icon={<UserIcon size={20} />} label="Perfil" />
-          <button
-            type="button"
-            onClick={() => void handleLogout()}
-            className="flex items-center gap-3 w-full px-3 py-3 rounded-lg text-slate-400 hover:bg-red-500/10 hover:text-red-400 transition-colors group"
-          >
-            <LogOut size={20} className="group-hover:translate-x-0.5 transition-transform shrink-0" />
-            <span className="text-sm font-medium">Sair</span>
-          </button>
-        </div>
-      </aside>
-
-      <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
-        <header className="lg:hidden shrink-0 z-20 flex items-center gap-3 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] bg-slate-950/90 backdrop-blur-md border-b border-slate-900">
+        <div className={cn('h-16 flex items-center gap-3 min-w-0 shrink-0 overflow-hidden', sidebarCollapsed ? 'justify-center px-0' : 'px-5')}>
           <img
             src="/login.png"
             alt=""
             aria-hidden
-            className="w-8 h-8 rounded-lg object-contain shrink-0"
+            className="size-8 object-contain shrink-0"
             draggable={false}
           />
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-white truncate leading-tight">
+          {!sidebarCollapsed && (
+            <div className="min-w-0 leading-tight whitespace-nowrap">
+              <p className="text-[15px] font-semibold tracking-tight text-white">
+                Aplica <span className="text-brand-400">PRO</span>
+              </p>
+              <p className="text-xs text-slate-500 truncate">Instalação inteligente</p>
+            </div>
+          )}
+        </div>
+
+        <nav className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 pt-3 pb-4" aria-label="Menu principal">
+          <NavSection label="Visão geral" first>
+            <NavItem to={ROUTES.dashboard} icon={<LayoutDashboard />} label="Início" />
+            <NavItem to={ROUTES.regionRequests} icon={<Inbox />} label="Pedidos" badge={openRequestCount} />
+            <NavItem to={ROUTES.orcamento} icon={<FileText />} label="Orçamentos" />
+          </NavSection>
+
+          <NavSection label="Calculadoras">
+            <NavCalculatorItem mode="automotive" icon={<Car />} label="Automotivo" />
+            <NavCalculatorItem mode="decorative" icon={<Home />} label="Decorativo" />
+          </NavSection>
+
+          <NavSection label="Ferramentas">
+            <NavItem to={ROUTES.costs} icon={<Calculator />} label="Custos" />
+            <NavItem to={ROUTES.guiaTecnico} icon={<BookOpen />} label="Guia técnico" />
+          </NavSection>
+
+          {user.isAdmin && (
+            <NavSection label="Administração">
+              <NavItem to={ROUTES.admin.home} icon={<Shield />} label="Painel admin" />
+              <NavItem to={ROUTES.admin.promotions} icon={<Megaphone />} label="Promoções" />
+              <NavItem to={ROUTES.catalog} icon={<Package />} label="Catálogo profissional" />
+              <NavItem to={ROUTES.vehiclesBase} icon={<CarFront />} label="Base de veículos" />
+              <NavItem to={ROUTES.appliancesBase} icon={<Refrigerator />} label="Base de eletros" />
+            </NavSection>
+          )}
+        </nav>
+
+        <div className="shrink-0 border-t border-slate-800/70 p-3 space-y-2">
+          {!user.isAdmin && (
+            <AvailabilitySwitch
+              available={availability}
+              loading={availabilityLoading}
+              onToggle={() => void toggleAvailability()}
+            />
+          )}
+          <UserMenuCard user={user} onLogout={() => void handleLogout()} />
+        </div>
+      </aside>
+      </SidebarCollapsedContext.Provider>
+
+      <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
+        <header className="lg:hidden shrink-0 z-20 flex items-center gap-3 px-4 h-14 box-content pt-[env(safe-area-inset-top)] bg-slate-950/90 backdrop-blur-md border-b border-slate-800/70">
+          <img
+            src="/login.png"
+            alt=""
+            aria-hidden
+            className="size-7 object-contain shrink-0"
+            draggable={false}
+          />
+          <div className="min-w-0 flex-1 leading-tight">
+            <p className="text-[15px] font-semibold text-white truncate">
               {getMobilePageTitle(calculatorMode ? location.pathname : appPath)}
             </p>
-            <p className="text-[10px] text-indigo-400 font-mono tracking-widest uppercase truncate">
+            <p className="text-xs text-slate-500 truncate">
               {calculatorMode === 'decorative'
                 ? 'Decorativo'
                 : calculatorMode === 'automotive'
@@ -390,21 +431,37 @@ function AppLayoutShell({ user, onLogout }: AppLayoutProps) {
                   : getMobilePageSubtitle(location.pathname)}
             </p>
           </div>
+          {!user.isAdmin && availability !== null && (
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full text-xs font-medium ring-1 ring-inset',
+                availability
+                  ? 'bg-emerald-500/10 text-emerald-300 ring-emerald-500/25'
+                  : 'bg-slate-800/80 text-slate-400 ring-slate-700/60',
+              )}
+            >
+              <span className={cn('size-1.5 rounded-full', availability ? 'bg-emerald-400' : 'bg-slate-500')} />
+              {availability ? 'Disponível' : 'Indisponível'}
+            </span>
+          )}
         </header>
 
         <main
           className={cn(
-            'flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 lg:pb-8',
+            'flex-1 min-h-0 overflow-y-auto overflow-x-hidden',
             bottomExtras
               ? 'pb-[calc(8.75rem+env(safe-area-inset-bottom))]'
               : 'pb-[calc(4.5rem+env(safe-area-inset-bottom))]',
+            'lg:pb-0',
           )}
         >
-          <AppMainContent user={user} />
+          <div className="mx-auto w-full max-w-[1400px] px-4 py-5 sm:px-6 sm:py-6 lg:px-10 lg:py-8">
+            <AppMainContent user={user} />
+          </div>
         </main>
 
         {/* Mobile bottom navigation + expandable "Mais" panel */}
-        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)]">
+        <div className="lg:hidden fixed inset-x-0 bottom-0 z-40 pb-[env(safe-area-inset-bottom)] bg-slate-950/95 backdrop-blur-md">
           <AnimatePresence>
             {moreOpen && (
               <motion.div
@@ -413,15 +470,18 @@ function AppLayoutShell({ user, onLogout }: AppLayoutProps) {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 16 }}
                 transition={{ duration: 0.2, ease: 'easeOut' }}
-                className="border-t border-slate-800 bg-slate-950/98 backdrop-blur-xl shadow-[0_-8px_32px_rgba(0,0,0,0.45)]"
+                className="rounded-t-2xl border-t border-x border-slate-800 bg-slate-900 shadow-(--shadow-pop)"
               >
-                <div className="p-3 border-b border-slate-900">
+                <div className="flex justify-center pt-2">
+                  <span className="h-1 w-10 rounded-full bg-slate-700" aria-hidden />
+                </div>
+                <div className="px-3 pt-2 pb-2">
                   <label className="sr-only" htmlFor="mobile-nav-search">
                     Buscar no menu
                   </label>
                   <div className="relative">
                     <Search
-                      size={18}
+                      size={16}
                       className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
                     />
                     <input
@@ -429,18 +489,25 @@ function AppLayoutShell({ user, onLogout }: AppLayoutProps) {
                       type="search"
                       value={moreSearch}
                       onChange={(e) => setMoreSearch(e.target.value)}
-                      placeholder="Buscar no menu..."
-                      autoFocus
-                      className="w-full h-10 pl-10 pr-4 rounded-xl bg-slate-900 border border-slate-800 text-base sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500/40"
+                      placeholder="Buscar no menu…"
+                      className="w-full h-10 pl-9 pr-3 rounded-lg bg-slate-950/60 border border-slate-700/80 text-base text-white placeholder:text-slate-500 focus:outline-none focus:border-brand-500 focus:ring-3 focus:ring-brand-500/20"
                     />
                   </div>
                 </div>
 
-                <div className="max-h-[min(50vh,360px)] overflow-y-auto p-2 space-y-1">
+                {!user.isAdmin && !normalizedQuery && (
+                  <div className="px-3 pb-2">
+                    <AvailabilitySwitch
+                      available={availability}
+                      loading={availabilityLoading}
+                      onToggle={() => void toggleAvailability()}
+                    />
+                  </div>
+                )}
+
+                <div className="max-h-[min(50vh,380px)] overflow-y-auto px-2 pb-2 space-y-0.5">
                   {filteredMoreItems.length === 0 ? (
-                    <p className="px-3 py-6 text-center text-sm text-slate-500">
-                      Nenhum item encontrado.
-                    </p>
+                    <p className="px-3 py-6 text-center text-sm text-slate-500">Nenhum item encontrado.</p>
                   ) : (
                     filteredMoreItems.map((item) => (
                       <MorePanelItem
@@ -455,14 +522,18 @@ function AppLayoutShell({ user, onLogout }: AppLayoutProps) {
                     ))
                   )}
 
+                  {(!normalizedQuery || 'tema claro escuro modo'.includes(normalizedQuery)) && (
+                    <ThemeToggle variant="row" className="h-11" />
+                  )}
+
                   {(!normalizedQuery || 'sair logout'.includes(normalizedQuery)) && (
                     <button
                       type="button"
                       onClick={() => void handleLogout()}
-                      className="flex items-center gap-3 w-full px-3 py-3 rounded-lg text-slate-400 hover:bg-red-500/10 hover:text-red-400 active:bg-red-500/10 transition-colors"
+                      className="flex items-center gap-3 w-full h-11 px-3 rounded-lg text-sm font-medium text-slate-400 hover:bg-red-500/10 hover:text-red-400 active:bg-red-500/10 transition-colors"
                     >
-                      <LogOut size={20} className="shrink-0" />
-                      <span className="text-sm font-medium">Sair</span>
+                      <LogOut size={18} className="shrink-0" />
+                      Sair da conta
                     </button>
                   )}
                 </div>
@@ -472,35 +543,17 @@ function AppLayoutShell({ user, onLogout }: AppLayoutProps) {
 
           {bottomExtras}
 
-          <nav
-            className="flex items-stretch border-t border-slate-900 bg-slate-950/95 backdrop-blur-md"
-            aria-label="Navegação principal"
-          >
+          <nav className="flex items-stretch border-t border-slate-800/70" aria-label="Navegação principal">
             <BottomNavItem
               to={ROUTES.dashboard}
-              icon={<LayoutDashboard size={20} />}
+              icon={<LayoutDashboard />}
               label="Início"
               end
               onClick={closeMore}
             />
-            <BottomNavCalculatorItem
-              mode="automotive"
-              icon={<Car size={20} />}
-              label="Auto"
-              onClick={closeMore}
-            />
-            <BottomNavCalculatorItem
-              mode="decorative"
-              icon={<Home size={20} />}
-              label="Deco"
-              onClick={closeMore}
-            />
-            <BottomNavItem
-              to={ROUTES.orcamento}
-              icon={<History size={20} />}
-              label="Orçamento"
-              onClick={closeMore}
-            />
+            <BottomNavCalculatorItem mode="automotive" icon={<Car />} label="Auto" onClick={closeMore} />
+            <BottomNavCalculatorItem mode="decorative" icon={<Home />} label="Deco" onClick={closeMore} />
+            <BottomNavItem to={ROUTES.orcamento} icon={<FileText />} label="Orçamentos" onClick={closeMore} />
             <BottomNavMore
               active={isMoreMenuRoute(appPath) || moreOpen}
               expanded={moreOpen}
@@ -518,6 +571,56 @@ function AppLayoutShell({ user, onLogout }: AppLayoutProps) {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Sidebar                                                             */
+/* ------------------------------------------------------------------ */
+
+function NavSection({ label, first, children }: { label: string; first?: boolean; children: ReactNode }) {
+  const collapsed = useSidebarCollapsed();
+  if (collapsed) {
+    // Recolhida: um divisor no lugar do nome do grupo.
+    return (
+      <div role="group" aria-label={label} className={cn(!first && 'mt-3 border-t border-slate-800/70 pt-3')}>
+        <div className="space-y-0.5">{children}</div>
+      </div>
+    );
+  }
+  return (
+    <div className={cn(!first && 'mt-6')}>
+      <p className="px-2.5 mb-1.5 text-xs font-medium text-slate-500 whitespace-nowrap">{label}</p>
+      <div className="space-y-0.5">{children}</div>
+    </div>
+  );
+}
+
+const sidebarItemClass = (isActive: boolean, collapsed = false) =>
+  cn(
+    'relative flex items-center gap-3 w-full h-9 rounded-lg text-sm font-medium transition-colors group whitespace-nowrap',
+    collapsed ? 'justify-center px-0' : 'px-2.5',
+    '[&_svg]:size-[18px] [&_svg]:shrink-0',
+    isActive
+      ? 'bg-slate-800/70 text-white'
+      : 'text-slate-400 hover:bg-slate-900 hover:text-slate-100',
+  );
+
+function ActiveBar({ show }: { show: boolean }) {
+  if (!show) return null;
+  return <span className="absolute -left-3 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-brand-500" aria-hidden />;
+}
+
+function NavCountBadge({ count }: { count?: number }) {
+  const collapsed = useSidebarCollapsed();
+  if (!count) return null;
+  if (collapsed) {
+    return <span className="absolute top-1 right-2.5 size-2 rounded-full bg-brand-500 ring-2 ring-slate-950" aria-hidden />;
+  }
+  return (
+    <span className="ml-auto shrink-0 min-w-5 h-5 px-1.5 grid place-items-center rounded-full bg-brand-600 text-[11px] font-semibold text-white tabular-nums">
+      {count > 99 ? '99+' : count}
+    </span>
+  );
+}
+
 function NavCalculatorItem({
   mode,
   icon,
@@ -528,26 +631,21 @@ function NavCalculatorItem({
   label: string;
 }) {
   const { goToCalculator, isCalculatorActive } = useCalculatorMode();
+  const collapsed = useSidebarCollapsed();
   const isActive = isCalculatorActive(mode);
 
   return (
     <button
       type="button"
       onClick={() => goToCalculator(mode)}
-      className={cn(
-        'flex items-center gap-3 w-full px-3 py-3 rounded-lg transition-all duration-200 group',
-        isActive
-          ? 'bg-indigo-600/10 text-indigo-400 border border-indigo-600/20 translate-x-1'
-          : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200',
-      )}
+      aria-current={isActive ? 'page' : undefined}
+      aria-label={collapsed ? label : undefined}
+      title={collapsed ? label : undefined}
+      className={sidebarItemClass(isActive, collapsed)}
     >
-      <div className={isActive ? 'text-indigo-400' : 'text-slate-500 group-hover:text-slate-300 shrink-0'}>
-        {icon}
-      </div>
-      <span className="text-sm font-medium">{label}</span>
-      {isActive && (
-        <div className="ml-auto w-1.5 h-1.5 rounded-full bg-indigo-500 shadow-sm shadow-indigo-500/50 shrink-0" />
-      )}
+      <ActiveBar show={isActive} />
+      <span className={isActive ? 'text-brand-400' : 'text-slate-500 group-hover:text-slate-300'}>{icon}</span>
+      {!collapsed && <span className="truncate">{label}</span>}
     </button>
   );
 }
@@ -568,7 +666,9 @@ function NavItem({
   badge?: number;
 }) {
   const { goToRoute, isRouteActive } = useCalculatorMode();
+  const collapsed = useSidebarCollapsed();
   const isActive = isRouteActive(to, end ?? (to === ROUTES.dashboard || to === ROUTES.admin.home));
+  const tooltip = badge ? label + ' (' + badge + ')' : label;
 
   return (
     <button
@@ -577,29 +677,167 @@ function NavItem({
         onNavigate?.();
         goToRoute(to);
       }}
-      className={cn(
-        'flex items-center gap-3 w-full px-3 py-3 rounded-lg transition-all duration-200 group',
-        isActive
-          ? 'bg-indigo-600/10 text-indigo-400 border border-indigo-600/20 translate-x-1'
-          : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200',
-      )}
+      aria-current={isActive ? 'page' : undefined}
+      aria-label={collapsed ? tooltip : undefined}
+      title={collapsed ? tooltip : undefined}
+      className={sidebarItemClass(isActive, collapsed)}
     >
-      <div className={isActive ? 'text-indigo-400' : 'text-slate-500 group-hover:text-slate-300 shrink-0'}>
-        {icon}
-      </div>
-      <span className="text-sm font-medium">{label}</span>
-      {badge ? (
-        <span className="ml-auto shrink-0 min-w-[1.25rem] h-5 px-1.5 grid place-items-center rounded-full bg-emerald-500 text-[10px] font-bold text-white">
-          {badge > 99 ? '99+' : badge}
-        </span>
-      ) : (
-        isActive && (
-          <div className="ml-auto w-1.5 h-1.5 rounded-full bg-indigo-500 shadow-sm shadow-indigo-500/50 shrink-0" />
-        )
-      )}
+      <ActiveBar show={isActive} />
+      <span className={isActive ? 'text-brand-400' : 'text-slate-500 group-hover:text-slate-300'}>{icon}</span>
+      {!collapsed && <span className="truncate">{label}</span>}
+      <NavCountBadge count={badge} />
     </button>
   );
 }
+
+function AvailabilitySwitch({
+  available,
+  loading,
+  onToggle,
+}: {
+  available: boolean | null;
+  loading: boolean;
+  onToggle: () => void;
+}) {
+  const isOn = available === true;
+  const collapsed = useSidebarCollapsed();
+  if (collapsed) {
+    return (
+      <button
+        type="button"
+        role="switch"
+        aria-checked={isOn}
+        aria-label={available === null ? 'Verificando disponibilidade' : isOn ? 'Disponível' : 'Indisponível'}
+        title={isOn ? 'Disponível: recebendo pedidos. Clique para ficar indisponível.' : 'Indisponível. Clique para ficar disponível.'}
+        onClick={onToggle}
+        disabled={loading || available === null}
+        className="mx-auto grid size-10 place-items-center rounded-lg border border-slate-800 bg-slate-900/60 transition-colors hover:border-slate-700 disabled:opacity-60"
+      >
+        {loading ? (
+          <Loader2 size={14} className="animate-spin text-slate-400" />
+        ) : (
+          <span className={cn('size-2.5 rounded-full', isOn ? 'bg-emerald-400 ring-4 ring-emerald-400/15' : 'bg-slate-500')} />
+        )}
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={isOn}
+      onClick={onToggle}
+      disabled={loading || available === null}
+      className="flex w-full items-center gap-3 rounded-lg border border-slate-800 bg-slate-900/60 px-3 py-2.5 text-left transition-colors hover:border-slate-700 disabled:opacity-60"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 text-sm font-medium text-white">
+          <span className={cn('size-2 rounded-full', isOn ? 'bg-emerald-400' : 'bg-slate-500')} />
+          {available === null ? 'Verificando…' : isOn ? 'Disponível' : 'Indisponível'}
+        </span>
+        <span className="mt-0.5 block text-xs text-slate-500 leading-snug">
+          {available === null ? 'Consultando sua disponibilidade' : isOn ? 'Recebendo pedidos da sua cidade' : 'Pedidos novos não chegam'}
+        </span>
+      </span>
+      <span
+        className={cn(
+          'relative h-5 w-9 shrink-0 rounded-full transition-colors',
+          isOn ? 'bg-emerald-500' : 'bg-slate-700',
+        )}
+        aria-hidden
+      >
+        {loading ? (
+          <Loader2 size={12} className="absolute top-1 left-1/2 -translate-x-1/2 animate-spin text-white" />
+        ) : (
+          <span
+            className={cn(
+              'absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left]',
+              isOn ? 'left-[18px]' : 'left-0.5',
+            )}
+          />
+        )}
+      </span>
+    </button>
+  );
+}
+
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'AP';
+  return ((parts[0][0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+}
+
+function UserMenuCard({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const { goToRoute, isRouteActive } = useCalculatorMode();
+  const collapsed = useSidebarCollapsed();
+  const isActive = isRouteActive(ROUTES.profile, false);
+
+  if (collapsed) {
+    return (
+      <div className="flex flex-col items-center gap-1">
+        <button
+          type="button"
+          onClick={() => goToRoute(ROUTES.profile)}
+          title={'Meu perfil · ' + (user.businessName || user.email)}
+          aria-label="Meu perfil"
+          className={cn('grid size-10 place-items-center rounded-lg transition-colors', isActive ? 'bg-slate-800/70' : 'hover:bg-slate-900')}
+        >
+          <span className="grid place-items-center size-8 rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-xs font-semibold text-white">
+            {initialsOf(user.businessName || user.email)}
+          </span>
+        </button>
+        <ThemeToggle />
+        <button
+          type="button"
+          onClick={onLogout}
+          title="Sair"
+          aria-label="Sair da conta"
+          className="grid place-items-center size-8 rounded-md text-slate-500 hover:bg-red-500/10 hover:text-red-400 transition-colors"
+        >
+          <LogOut size={16} />
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        'flex items-center gap-1 rounded-lg p-1 transition-colors',
+        isActive ? 'bg-slate-800/70' : 'hover:bg-slate-900',
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => goToRoute(ROUTES.profile)}
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-1.5 py-1 text-left"
+        title="Meu perfil"
+      >
+        <span className="grid place-items-center size-8 shrink-0 rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-xs font-semibold text-white">
+          {initialsOf(user.businessName || user.email)}
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium text-white">{user.businessName || 'Minha conta'}</span>
+          <span className="block truncate text-xs text-slate-500">{user.email}</span>
+        </span>
+      </button>
+      <ThemeToggle />
+      <button
+        type="button"
+        onClick={onLogout}
+        title="Sair"
+        aria-label="Sair da conta"
+        className="grid place-items-center size-8 shrink-0 rounded-md text-slate-500 hover:bg-red-500/10 hover:text-red-400 transition-colors"
+      >
+        <LogOut size={16} />
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Mobile                                                              */
+/* ------------------------------------------------------------------ */
 
 function MorePanelItem({
   to,
@@ -626,22 +864,29 @@ function MorePanelItem({
         onNavigate();
         goToRoute(to);
       }}
+      aria-current={isActive ? 'page' : undefined}
       className={cn(
-        'flex items-center gap-3 w-full px-3 py-3 rounded-lg transition-colors',
-        isActive
-          ? 'bg-indigo-600/10 text-indigo-400 border border-indigo-600/20'
-          : 'text-slate-400 active:bg-slate-900',
+        'flex items-center gap-3 w-full h-11 px-3 rounded-lg text-sm font-medium transition-colors [&_svg]:size-[18px]',
+        isActive ? 'bg-slate-800/80 text-white' : 'text-slate-300 active:bg-slate-800/60',
       )}
     >
-      <div className={isActive ? 'text-indigo-400' : 'text-slate-500 shrink-0'}>{icon}</div>
-      <span className="text-sm font-medium">{label}</span>
-      {badge ? (
-        <span className="ml-auto shrink-0 min-w-[1.25rem] h-5 px-1.5 grid place-items-center rounded-full bg-emerald-500 text-[10px] font-bold text-white">
-          {badge > 99 ? '99+' : badge}
-        </span>
-      ) : null}
+      <span className={isActive ? 'text-brand-400' : 'text-slate-500 shrink-0'}>{icon}</span>
+      <span className="truncate">{label}</span>
+      <NavCountBadge count={badge} />
     </button>
   );
+}
+
+const bottomItemClass = (isActive: boolean) =>
+  cn(
+    'relative flex flex-1 flex-col items-center justify-center gap-1 min-h-14 px-1 pt-1.5 pb-1 transition-colors',
+    '[&_svg]:size-[22px]',
+    isActive ? 'text-brand-400' : 'text-slate-500 active:text-slate-300',
+  );
+
+function BottomActiveBar({ show }: { show: boolean }) {
+  if (!show) return null;
+  return <span className="absolute top-0 left-1/2 -translate-x-1/2 h-0.5 w-8 rounded-b-full bg-brand-500" aria-hidden />;
 }
 
 function BottomNavCalculatorItem({
@@ -665,20 +910,12 @@ function BottomNavCalculatorItem({
         onClick?.();
         goToCalculator(mode);
       }}
-      className={cn(
-        'flex flex-1 flex-col items-center justify-center gap-0.5 min-h-[3.5rem] px-1 py-2 transition-colors',
-        isActive ? 'text-indigo-400' : 'text-slate-500 active:text-slate-300',
-      )}
+      aria-current={isActive ? 'page' : undefined}
+      className={bottomItemClass(isActive)}
     >
-      <span
-        className={cn(
-          'flex items-center justify-center rounded-lg p-1 transition-colors',
-          isActive && 'bg-indigo-600/15',
-        )}
-      >
-        {icon}
-      </span>
-      <span className="text-[10px] font-medium leading-none truncate max-w-full px-0.5">{label}</span>
+      <BottomActiveBar show={isActive} />
+      {icon}
+      <span className="text-[11px] font-medium leading-none truncate max-w-full px-0.5">{label}</span>
     </button>
   );
 }
@@ -706,20 +943,12 @@ function BottomNavItem({
         onClick?.();
         goToRoute(to);
       }}
-      className={cn(
-        'flex flex-1 flex-col items-center justify-center gap-0.5 min-h-[3.5rem] px-1 py-2 transition-colors',
-        isActive ? 'text-indigo-400' : 'text-slate-500 active:text-slate-300',
-      )}
+      aria-current={isActive ? 'page' : undefined}
+      className={bottomItemClass(isActive)}
     >
-      <span
-        className={cn(
-          'flex items-center justify-center rounded-lg p-1 transition-colors',
-          isActive && 'bg-indigo-600/15',
-        )}
-      >
-        {icon}
-      </span>
-      <span className="text-[10px] font-medium leading-none truncate max-w-full px-0.5">{label}</span>
+      <BottomActiveBar show={isActive} />
+      {icon}
+      <span className="text-[11px] font-medium leading-none truncate max-w-full px-0.5">{label}</span>
     </button>
   );
 }
@@ -741,25 +970,18 @@ function BottomNavMore({
       onClick={onClick}
       aria-label={expanded ? 'Fechar menu' : 'Abrir menu completo'}
       aria-expanded={expanded}
-      className={cn(
-        'flex flex-1 flex-col items-center justify-center gap-0.5 min-h-[3.5rem] px-1 py-2 transition-colors',
-        active ? 'text-indigo-400' : 'text-slate-500 active:text-slate-300',
-      )}
+      className={bottomItemClass(active)}
     >
-      <span
-        className={cn(
-          'relative flex items-center justify-center rounded-lg p-1 transition-colors',
-          active && 'bg-indigo-600/15',
-        )}
-      >
-        <MoreHorizontal size={20} />
-        {badge ? (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[1rem] h-4 px-1 grid place-items-center rounded-full bg-emerald-500 text-[9px] font-bold text-white">
+      <BottomActiveBar show={active && !expanded} />
+      <span className="relative">
+        {expanded ? <X /> : <Menu />}
+        {badge && !expanded ? (
+          <span className="absolute -top-1 -right-1.5 min-w-4 h-4 px-1 grid place-items-center rounded-full bg-brand-600 ring-2 ring-slate-950 text-[10px] font-semibold text-white">
             {badge > 9 ? '9+' : badge}
           </span>
         ) : null}
       </span>
-      <span className="text-[10px] font-medium leading-none">Mais</span>
+      <span className="text-[11px] font-medium leading-none">Mais</span>
     </button>
   );
 }

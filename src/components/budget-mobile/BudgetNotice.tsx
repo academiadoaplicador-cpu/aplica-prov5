@@ -7,16 +7,13 @@ import type { BudgetAccent } from './budgetMobileStyles';
 interface BudgetNoticeProps {
   notice: BudgetNoticeState | null;
   onDismiss: () => void;
+  /** Mantido por compatibilidade (o visual não depende mais do destaque). */
   accent?: BudgetAccent;
   className?: string;
 }
 
-export default function BudgetNotice({
-  notice,
-  onDismiss,
-  accent = 'emerald',
-  className,
-}: BudgetNoticeProps) {
+/** Aviso flutuante (toast) das calculadoras e da base de veículos. */
+export default function BudgetNotice({ notice, onDismiss, className }: BudgetNoticeProps) {
   const isSuccess = notice?.type === 'success';
 
   return (
@@ -36,12 +33,8 @@ export default function BudgetNotice({
         >
           <div
             className={cn(
-              'flex items-start gap-3 rounded-2xl border px-4 py-3 shadow-xl backdrop-blur-md',
-              isSuccess
-                ? accent === 'emerald'
-                  ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-100'
-                  : 'bg-indigo-950/95 border-indigo-500/40 text-indigo-100'
-                : 'bg-amber-950/95 border-amber-500/40 text-amber-100',
+              'flex items-start gap-3 rounded-xl border bg-slate-900/95 px-4 py-3 text-slate-100 shadow-(--shadow-pop) backdrop-blur-md',
+              isSuccess ? 'border-emerald-500/30' : 'border-amber-500/30',
             )}
           >
             {isSuccess ? (
@@ -53,7 +46,7 @@ export default function BudgetNotice({
             <button
               type="button"
               onClick={onDismiss}
-              className="shrink-0 p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10"
+              className="-mr-1 -my-0.5 grid place-items-center size-7 shrink-0 rounded-md text-slate-400 hover:text-white hover:bg-slate-800"
               aria-label="Fechar aviso"
             >
               <X size={14} />

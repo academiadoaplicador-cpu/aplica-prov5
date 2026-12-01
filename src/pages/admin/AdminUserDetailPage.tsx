@@ -12,14 +12,42 @@ import {
   Trash2,
   Ban,
   CheckCircle2,
+  UserRound,
+  Wallet,
+  Calendar,
+  Clock,
+  ExternalLink,
 } from 'lucide-react';
 import { getPasswordValidationMessage } from '../../lib/password';
 import { adminService } from '../../services/adminService';
 import { AdminUserDetail } from '../../types';
 import { ROUTES } from '../../routes/paths';
-import { formatCurrency, cn } from '../../lib/utils';
+import { formatCurrency } from '../../lib/utils';
+import {
+  Alert,
+  Badge,
+  Button,
+  budgetStatusTone,
+  buttonClass,
+  Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  Select,
+  Skeleton,
+  StatCard,
+  Tabs,
+  useConfirm,
+} from '../../components/ui';
 
 type Tab = 'conta' | 'perfil' | 'financeiro' | 'orcamentos';
+
+/** Mensagem de retorno de uma área da página, com o tom do Alert. */
+type FeedbackMsg = { tone: 'success' | 'warning' | 'danger'; text: string };
 
 export default function AdminUserDetailPage() {
   const { userId } = useParams<{ userId: string }>();
@@ -30,7 +58,25 @@ export default function AdminUserDetailPage() {
   const [rating, setRating] = useState(5);
   const [verified, setVerified] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  // Uma mensagem por área: a de uma aba não aparece na outra.
+  const [accountMsg, setAccountMsg] = useState<FeedbackMsg | null>(null);
+  const [deleteMsg, setDeleteMsg] = useState<FeedbackMsg | null>(null);
+  const [moderationMsg, setModerationMsg] = useState<FeedbackMsg | null>(null);
+  const { confirm, dialog } = useConfirm();
+
+  const changeTab = (next: Tab) => {
+    setAccountMsg(null);
+    setDeleteMsg(null);
+    setModerationMsg(null);
+    setTab(next);
+  };
+
+  /** Mensagem de sucesso some sozinha, sem apagar uma mensagem mais nova. */
+  const flashSuccess = (set: typeof setAccountMsg, text: string) => {
+    const msg: FeedbackMsg = { tone: 'success', text };
+    set(msg);
+    setTimeout(() => set((current) => (current === msg ? null : current)), 3000);
+  };
 
   const [editBusinessName, setEditBusinessName] = useState('');
   const [editEmail, setEditEmail] = useState('');
@@ -60,7 +106,7 @@ export default function AdminUserDetailPage() {
   const handleSaveAccount = async () => {
     if (!userId) return;
     setSaving(true);
-    setSaveMsg(null);
+    setAccountMsg(null);
     try {
       const payload: { businessName?: string; email?: string; newPassword?: string } = {
         businessName: editBusinessName.trim(),
@@ -69,7 +115,7 @@ export default function AdminUserDetailPage() {
       if (newPassword) {
         const err = getPasswordValidationMessage(newPassword);
         if (err) {
-          setSaveMsg(err);
+          setAccountMsg({ tone: 'danger', text: err });
           setSaving(false);
           return;
         }
@@ -91,10 +137,9 @@ export default function AdminUserDetailPage() {
           : prev,
       );
       setNewPassword('');
-      setSaveMsg('Conta atualizada');
-      setTimeout(() => setSaveMsg(null), 3000);
+      flashSuccess(setAccountMsg, 'Conta atualizada');
     } catch (e) {
-      setSaveMsg(e instanceof Error ? e.message : 'Erro ao salvar');
+      setAccountMsg({ tone: 'danger', text: e instanceof Error ? e.message : 'Erro ao salvar' });
     } finally {
       setSaving(false);
     }
@@ -103,12 +148,21 @@ export default function AdminUserDetailPage() {
   const handleToggleActive = async () => {
     if (!userId || !data) return;
     const next = !data.user.isActive;
-    if (
-      !next &&
-      !confirm('Desativar esta conta? O aplicador não poderá fazer login até reativar.')
-    ) {
-      return;
+    if (!next) {
+      const confirmed = await confirm({
+        title: 'Desativar conta?',
+        description: (
+          <>
+            <strong className="text-slate-200">{data.user.businessName}</strong> não poderá entrar no sistema
+            até a conta ser reativada. Os dados continuam guardados.
+          </>
+        ),
+        confirmLabel: 'Desativar conta',
+        tone: 'danger',
+      });
+      if (!confirmed) return;
     }
+    setAccountMsg(null);
     setSaving(true);
     try {
       const updated = await adminService.setUserActive(userId, next);
@@ -116,7 +170,7 @@ export default function AdminUserDetailPage() {
         prev ? { ...prev, user: { ...prev.user, isActive: updated.isActive } } : prev,
       );
     } catch (e) {
-      setSaveMsg(e instanceof Error ? e.message : 'Erro');
+      setAccountMsg({ tone: 'danger', text: e instanceof Error ? e.message : 'Erro ao alterar o status da conta' });
     } finally {
       setSaving(false);
     }
@@ -124,17 +178,29 @@ export default function AdminUserDetailPage() {
 
   const handleDelete = async () => {
     if (!userId || !data) return;
+    setDeleteMsg(null);
     if (deleteConfirm.trim() !== data.user.businessName) {
-      setSaveMsg('Digite o nome exato da oficina para confirmar');
+      setDeleteMsg({ tone: 'warning', text: 'Digite o nome exato da oficina para confirmar' });
       return;
     }
-    if (!confirm('Excluir permanentemente esta conta e todos os dados?')) return;
+    const confirmed = await confirm({
+      title: 'Excluir conta permanentemente?',
+      description: (
+        <>
+          A conta de <strong className="text-slate-200">{data.user.businessName}</strong> será excluída com o
+          perfil, os orçamentos e as configurações. Essa ação não pode ser desfeita.
+        </>
+      ),
+      confirmLabel: 'Excluir conta',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setSaving(true);
     try {
       await adminService.deleteUser(userId, deleteConfirm.trim());
       navigate(ROUTES.admin.users, { replace: true });
     } catch (e) {
-      setSaveMsg(e instanceof Error ? e.message : 'Erro ao excluir');
+      setDeleteMsg({ tone: 'danger', text: e instanceof Error ? e.message : 'Erro ao excluir' });
       setSaving(false);
     }
   };
@@ -142,7 +208,7 @@ export default function AdminUserDetailPage() {
   const handleSaveModeration = async () => {
     if (!userId) return;
     setSaving(true);
-    setSaveMsg(null);
+    setModerationMsg(null);
     try {
       const profile = await adminService.patchProfileVerify(userId, {
         rating,
@@ -153,29 +219,36 @@ export default function AdminUserDetailPage() {
           ? { ...prev, profile: { ...prev.profile, ...profile } }
           : prev,
       );
-      setSaveMsg('Alterações salvas');
-      setTimeout(() => setSaveMsg(null), 3000);
+      flashSuccess(setModerationMsg, 'Alterações salvas');
     } catch (e) {
-      setSaveMsg(e instanceof Error ? e.message : 'Erro ao salvar');
+      setModerationMsg({ tone: 'danger', text: e instanceof Error ? e.message : 'Erro ao salvar' });
     } finally {
       setSaving(false);
     }
   };
 
+
   if (error) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <BackLink />
-        <p className="text-red-400 text-sm">{error}</p>
+        <Alert tone="danger" title="Não foi possível carregar o aplicador">
+          {error}
+        </Alert>
       </div>
     );
   }
 
   if (!data) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <BackLink />
-        <div className="h-40 rounded-2xl bg-slate-900/50 border border-slate-800 animate-pulse" />
+        <div className="space-y-2">
+          <Skeleton className="h-7 w-64" />
+          <Skeleton className="h-4 w-48" />
+        </div>
+        <Skeleton className="h-11 w-full max-w-md" />
+        <Skeleton className="h-64 rounded-xl" />
       </div>
     );
   }
@@ -185,327 +258,332 @@ export default function AdminUserDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3">
+      <div className="space-y-4">
         <BackLink />
-        <div>
-          <h3 className="text-xl font-bold text-white">{user.businessName}</h3>
-          <p className="text-sm text-slate-500">{user.email}</p>
-          <p className="text-[10px] font-mono text-slate-600 mt-1">
-            Cadastro: {new Date(user.createdAt).toLocaleDateString('pt-BR')}
-            {user.lastLoginAt &&
-              ` · Último login: ${new Date(user.lastLoginAt).toLocaleString('pt-BR')}`}
-          </p>
-          <span
-            className={cn(
-              'inline-block mt-2 text-[10px] font-mono uppercase px-2 py-0.5 rounded-full border',
-              user.isActive
-                ? 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10'
-                : 'text-red-400 border-red-500/30 bg-red-500/10',
-            )}
-          >
-            {user.isActive ? 'Ativa' : 'Desativada'}
-          </span>
-        </div>
+        <PageHeader
+          title={
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="min-w-0 break-words">{user.businessName}</span>
+              <Badge tone={user.isActive ? 'success' : 'danger'} dot size="md">
+                {user.isActive ? 'Conta ativa' : 'Conta desativada'}
+              </Badge>
+            </span>
+          }
+          description={
+            <span className="flex flex-col gap-1">
+              <span className="text-slate-300 break-all">{user.email}</span>
+              <span className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1.5">
+                  <Calendar size={13} />
+                  Cadastro em {new Date(user.createdAt).toLocaleDateString('pt-BR')}
+                </span>
+                {user.lastLoginAt && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Clock size={13} />
+                    Último acesso em {new Date(user.lastLoginAt).toLocaleString('pt-BR')}
+                  </span>
+                )}
+              </span>
+            </span>
+          }
+        />
       </div>
 
-      <div className="flex gap-1 overflow-x-auto pb-1">
-        {(
-          [
-            ['conta', 'Conta'],
-            ['perfil', 'Perfil'],
-            ['financeiro', 'Financeiro'],
-            ['orcamentos', 'Orçamentos'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className={cn(
-              'px-4 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors',
-              tab === id
-                ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                : 'text-slate-400 hover:bg-slate-800 border border-transparent',
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Tabs<Tab>
+        aria-label="Seções do aplicador"
+        value={tab}
+        onChange={changeTab}
+        items={[
+          { value: 'conta', label: 'Conta', icon: <Settings className="max-sm:hidden" /> },
+          { value: 'perfil', label: 'Perfil', icon: <UserRound className="max-sm:hidden" /> },
+          { value: 'financeiro', label: 'Financeiro', icon: <Wallet className="max-sm:hidden" /> },
+          { value: 'orcamentos', label: 'Orçamentos', icon: <FileText className="max-sm:hidden" />, count: budgetSummary.total },
+        ]}
+      />
 
       {tab === 'conta' && (
-        <div className="space-y-6">
-          <section className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <h4 className="text-sm font-bold text-white flex items-center gap-2">
-              <Settings size={18} className="text-amber-400" />
-              Dados da conta
-            </h4>
-            <label className="block">
-              <span className="text-[10px] font-mono uppercase text-slate-500">Oficina</span>
-              <input
-                value={editBusinessName}
-                onChange={(e) => setEditBusinessName(e.target.value)}
-                className="mt-1 w-full py-2.5 px-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-base sm:text-sm"
-              />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-mono uppercase text-slate-500">E-mail</span>
-              <input
-                type="email"
-                value={editEmail}
-                onChange={(e) => setEditEmail(e.target.value)}
-                className="mt-1 w-full py-2.5 px-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-base sm:text-sm"
-              />
-            </label>
-            <label className="block">
-              <span className="text-[10px] font-mono uppercase text-slate-500">
-                Nova senha (opcional)
-              </span>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Deixe em branco para manter"
-                className="mt-1 w-full py-2.5 px-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-base sm:text-sm"
-              />
-            </label>
-            <div className="flex flex-col sm:flex-row flex-wrap gap-3 pt-1">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSaveAccount()}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-sm font-semibold"
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] lg:items-start">
+          <Card>
+            <CardHeader icon={<Settings />} title="Dados da conta" />
+            <CardBody className="space-y-4">
+              <Field label="Nome da oficina" htmlFor="adm-user-business">
+                <Input
+                  id="adm-user-business"
+                  value={editBusinessName}
+                  onChange={(e) => setEditBusinessName(e.target.value)}
+                />
+              </Field>
+              <Field label="E-mail" htmlFor="adm-user-email">
+                <Input
+                  id="adm-user-email"
+                  type="email"
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                />
+              </Field>
+              <Field
+                label="Nova senha"
+                htmlFor="adm-user-password"
+                hint="Opcional. Deixe em branco para manter a senha atual."
               >
-                <Save size={16} />
-                Salvar alterações
-              </button>
-              <button
-                type="button"
+                <Input
+                  id="adm-user-password"
+                  type="password"
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </Field>
+              {accountMsg && <Alert tone={accountMsg.tone}>{accountMsg.text}</Alert>}
+            </CardBody>
+            <CardFooter className="flex-col-reverse sm:flex-row sm:justify-between">
+              <Button
+                variant="secondary"
                 disabled={saving}
                 onClick={() => void handleToggleActive()}
-                className={cn(
-                  'inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold border transition-colors',
-                  user.isActive
-                    ? 'text-amber-400 border-amber-500/30 hover:bg-amber-500/10'
-                    : 'text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/10',
-                )}
+                icon={user.isActive ? <Ban /> : <CheckCircle2 />}
+                className="max-sm:w-full"
               >
-                {user.isActive ? <Ban size={16} /> : <CheckCircle2 size={16} />}
                 {user.isActive ? 'Desativar conta' : 'Reativar conta'}
-              </button>
-            </div>
-          </section>
+              </Button>
+              <Button
+                variant="primary"
+                loading={saving}
+                onClick={() => void handleSaveAccount()}
+                icon={<Save />}
+                className="max-sm:w-full"
+              >
+                Salvar alterações
+              </Button>
+            </CardFooter>
+          </Card>
 
-          <section className="bg-slate-900/40 border border-red-500/20 rounded-2xl p-5 space-y-3">
-            <h4 className="text-sm font-bold text-red-400 flex items-center gap-2">
-              <Trash2 size={18} />
-              Zona de perigo
-            </h4>
-            <p className="text-xs text-slate-500">
-              Exclui a conta, perfil, orçamentos e configurações. Digite{' '}
-              <strong className="text-white">{user.businessName}</strong> para confirmar.
-            </p>
-            <input
-              value={deleteConfirm}
-              onChange={(e) => setDeleteConfirm(e.target.value)}
-              placeholder={user.businessName}
-              className="w-full py-2.5 px-3 rounded-xl bg-slate-950 border border-red-500/30 text-white text-base sm:text-sm"
+          <Card className="border-red-500/25">
+            <CardHeader
+              icon={<Trash2 className="text-red-400" />}
+              title="Excluir conta"
+              description="Remove a conta, o perfil, os orçamentos e as configurações. Não pode ser desfeito."
             />
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void handleDelete()}
-              className="px-4 py-2 rounded-xl bg-red-600/20 border border-red-500/40 text-red-400 text-sm font-semibold hover:bg-red-600/30 disabled:opacity-50"
-            >
-              Excluir conta permanentemente
-            </button>
-          </section>
-
-          {saveMsg && (
-            <p
-              className={cn(
-                'text-xs',
-                saveMsg.includes('Erro') || saveMsg.includes('Digite')
-                  ? 'text-red-400'
-                  : 'text-emerald-400',
-              )}
-            >
-              {saveMsg}
-            </p>
-          )}
+            <CardBody className="space-y-4">
+              <Field
+                label={
+                  <>
+                    Digite <span className="text-white font-semibold">{user.businessName}</span> para confirmar
+                  </>
+                }
+                htmlFor="adm-user-delete"
+              >
+                <Input
+                  id="adm-user-delete"
+                  value={deleteConfirm}
+                  onChange={(e) => setDeleteConfirm(e.target.value)}
+                  placeholder={user.businessName}
+                  autoComplete="off"
+                />
+              </Field>
+              {deleteMsg && <Alert tone={deleteMsg.tone}>{deleteMsg.text}</Alert>}
+              <Button
+                variant="danger"
+                fullWidth
+                disabled={saving}
+                onClick={() => void handleDelete()}
+                icon={<Trash2 />}
+              >
+                Excluir conta permanentemente
+              </Button>
+            </CardBody>
+          </Card>
         </div>
       )}
 
       {tab === 'perfil' && (
-        <div className="space-y-6">
+        <>
           {profile ? (
-            <>
-              <section className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 space-y-4">
-                <h4 className="text-sm font-bold text-white">Dados do aplicador</h4>
-                <p className="text-white">{profile.fullName}</p>
-                <p className="text-xs text-slate-500">
-                  {profile.experienceYears} ano(s) de experiência · Nota {profile.rating}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {profile.areasOfExpertise.map((a) => (
-                    <span
-                      key={a}
-                      className="text-[10px] font-mono uppercase px-2 py-1 rounded-full bg-slate-950 border border-slate-800 text-slate-400"
-                    >
-                      {a}
-                    </span>
-                  ))}
-                </div>
-                <div className="flex items-start gap-2 text-sm text-slate-300">
-                  <Phone size={16} className="text-amber-400 shrink-0 mt-0.5" />
-                  <span>{profile.phone || '—'}</span>
-                </div>
-                <div className="flex items-start gap-2 text-sm text-slate-300">
-                  <MapPin size={16} className="text-amber-400 shrink-0 mt-0.5" />
-                  <span>{profile.address || '—'}</span>
-                </div>
-                {profile.documentsUrls.length > 0 && (
-                  <div className="space-y-2">
-                    <p className="text-[10px] font-mono uppercase text-slate-500">
-                      Documentos ({profile.documentsUrls.length})
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)] lg:items-start">
+              <Card>
+                <CardHeader
+                  icon={<UserRound />}
+                  title="Dados do aplicador"
+                  description="Informações preenchidas pelo próprio aplicador."
+                />
+                <CardBody className="space-y-5">
+                  <div>
+                    <p className="text-base font-medium text-white">{profile.fullName}</p>
+                    <p className="mt-0.5 text-sm text-slate-400">
+                      {profile.experienceYears} ano(s) de experiência · Nota {profile.rating}
                     </p>
-                    <ul className="text-xs text-indigo-400 space-y-1">
-                      {profile.documentsUrls.map((url, i) => (
-                        <li key={i}>
-                          <a href={url} target="_blank" rel="noreferrer" className="hover:underline">
-                            Documento {i + 1}
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
                   </div>
-                )}
-              </section>
+                  {profile.areasOfExpertise.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                      {profile.areasOfExpertise.map((a) => (
+                        <Badge key={a} tone="neutral">
+                          {a}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                  <dl className="grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                      <dt className="flex items-center gap-1.5 text-xs text-slate-500">
+                        <Phone size={13} /> Telefone
+                      </dt>
+                      <dd className="mt-1 text-sm text-slate-200">{profile.phone || '—'}</dd>
+                    </div>
+                    <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                      <dt className="flex items-center gap-1.5 text-xs text-slate-500">
+                        <MapPin size={13} /> Endereço
+                      </dt>
+                      <dd className="mt-1 text-sm text-slate-200">{profile.address || '—'}</dd>
+                    </div>
+                  </dl>
+                  {profile.documentsUrls.length > 0 && (
+                    <div>
+                      <p className="text-sm font-medium text-slate-300 mb-2">
+                        Documentos enviados ({profile.documentsUrls.length})
+                      </p>
+                      <ul className="flex flex-wrap gap-2">
+                        {profile.documentsUrls.map((url, i) => (
+                          <li key={i}>
+                            <a href={url} target="_blank" rel="noreferrer" className={buttonClass('secondary', 'sm')}>
+                              <FileText />
+                              Documento {i + 1}
+                              <ExternalLink className="text-slate-500" />
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </CardBody>
+              </Card>
 
-              <section className="bg-slate-900/40 border border-amber-500/20 rounded-2xl p-5 space-y-4">
-                <h4 className="text-sm font-bold text-amber-300 flex items-center gap-2">
-                  <ShieldCheck size={18} />
-                  Moderação
-                </h4>
-                <label className="flex items-center gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={verified}
-                    onChange={(e) => setVerified(e.target.checked)}
-                    className="rounded border-slate-700 bg-slate-950 text-amber-500 focus:ring-amber-500/50"
-                  />
-                  <span className="text-sm text-white">Documentos verificados</span>
-                </label>
-                <div>
-                  <label className="text-[10px] font-mono uppercase text-slate-500 flex items-center gap-1 mb-2">
-                    <Star size={12} /> Rating (1–5)
+              <Card>
+                <CardHeader icon={<ShieldCheck />} title="Moderação" />
+                <CardBody className="space-y-4">
+                  <label className="flex items-start gap-3 cursor-pointer rounded-lg border border-slate-800 bg-slate-950/60 p-3 hover:border-slate-700 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={verified}
+                      onChange={(e) => setVerified(e.target.checked)}
+                      className="mt-0.5 size-4 shrink-0 accent-brand-500 cursor-pointer"
+                    />
+                    <span className="block text-sm font-medium text-white">Documentos verificados</span>
                   </label>
-                  <select
-                    value={rating}
-                    onChange={(e) => setRating(Number(e.target.value))}
-                    className="w-full max-w-xs py-2 px-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-base sm:text-sm"
-                  >
+                  <Field label="Nota (1 a 5)" htmlFor="adm-user-rating">
+                    <Select id="adm-user-rating" value={rating} onChange={(e) => setRating(Number(e.target.value))}>
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <option key={n} value={n}>
+                          {n} {n === 1 ? 'estrela' : 'estrelas'}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <div className="flex items-center gap-1 text-amber-400" aria-hidden>
                     {[1, 2, 3, 4, 5].map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
+                      <Star key={n} size={16} className={n <= rating ? 'fill-current' : 'text-slate-700'} />
                     ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void handleSaveModeration()}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-sm font-semibold"
-                >
-                  <Save size={16} />
-                  {saving ? 'Salvando...' : 'Salvar moderação'}
-                </button>
-                {saveMsg && (
-                  <p
-                    className={cn(
-                      'text-xs',
-                      saveMsg.includes('Erro') ? 'text-red-400' : 'text-emerald-400',
-                    )}
+                  </div>
+                  {moderationMsg && <Alert tone={moderationMsg.tone}>{moderationMsg.text}</Alert>}
+                </CardBody>
+                <CardFooter>
+                  <Button
+                    variant="primary"
+                    loading={saving}
+                    onClick={() => void handleSaveModeration()}
+                    icon={<Save />}
+                    className="max-sm:w-full"
                   >
-                    {saveMsg}
-                  </p>
-                )}
-              </section>
-            </>
+                    {saving ? 'Salvando…' : 'Salvar moderação'}
+                  </Button>
+                </CardFooter>
+              </Card>
+            </div>
           ) : (
-            <p className="text-slate-500 text-sm">Perfil não preenchido.</p>
+            <Card>
+              <EmptyState
+                icon={<UserRound />}
+                title="Perfil não preenchido"
+                description="Este aplicador ainda não completou o perfil profissional."
+              />
+            </Card>
           )}
-        </div>
+        </>
       )}
 
       {tab === 'financeiro' && (
-        <section className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5">
+        <Card>
+          <CardHeader icon={<Wallet />} title="Configuração financeira" />
           {financialSettings ? (
-            <dl className="grid grid-cols-2 gap-4 text-sm">
-              <div>
-                <dt className="text-[10px] font-mono uppercase text-slate-500">Hora técnica</dt>
-                <dd className="text-white font-mono">
-                  {formatCurrency(financialSettings.hourlyRate)}/h
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[10px] font-mono uppercase text-slate-500">Margem</dt>
-                <dd className="text-white font-mono">
-                  {financialSettings.profitMarginPercentage}%
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[10px] font-mono uppercase text-slate-500">Impostos</dt>
-                <dd className="text-white font-mono">{financialSettings.taxPercentage}%</dd>
-              </div>
-              <div>
-                <dt className="text-[10px] font-mono uppercase text-slate-500">Custos fixos</dt>
-                <dd className="text-white font-mono">
-                  {formatCurrency(financialSettings.fixedCosts)}/mês
-                </dd>
-              </div>
-            </dl>
+            <CardBody>
+              <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <FinanceItem label="Hora técnica" value={`${formatCurrency(financialSettings.hourlyRate)}/h`} />
+                <FinanceItem label="Margem de lucro" value={`${financialSettings.profitMarginPercentage}%`} />
+                <FinanceItem label="Impostos" value={`${financialSettings.taxPercentage}%`} />
+                <FinanceItem label="Custos fixos" value={`${formatCurrency(financialSettings.fixedCosts)}/mês`} />
+              </dl>
+            </CardBody>
           ) : (
-            <p className="text-slate-500">Sem configuração financeira.</p>
+            <EmptyState
+              icon={<Wallet />}
+              title="Sem configuração financeira"
+              description="O aplicador ainda não cadastrou hora técnica, margem e custos."
+            />
           )}
-        </section>
+        </Card>
       )}
 
       {tab === 'orcamentos' && (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <StatChip label="Total" value={String(budgetSummary.total)} />
-            <StatChip label="Pendentes" value={String(budgetSummary.pending)} />
-            <StatChip label="Finalizados" value={String(budgetSummary.finalized)} />
-            <StatChip label="Ticket médio" value={formatCurrency(budgetSummary.avgTicket)} />
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <StatCard label="Total" value={String(budgetSummary.total)} />
+            <StatCard label="Pendentes" value={String(budgetSummary.pending)} />
+            <StatCard label="Finalizados" value={String(budgetSummary.finalized)} />
+            <StatCard label="Ticket médio" value={formatCurrency(budgetSummary.avgTicket)} />
           </div>
-          <Link
-            to={`${ROUTES.admin.budgets}?userId=${user.id}`}
-            className="inline-flex items-center gap-2 text-sm text-amber-400 hover:text-amber-300"
-          >
-            <FileText size={16} />
-            Ver todos os orçamentos desta oficina
-          </Link>
-          <ul className="space-y-2">
-            {recentBudgets.map((b) => (
-              <li
-                key={b.id}
-                className="flex justify-between items-center p-3 rounded-xl bg-slate-900/60 border border-slate-800 text-sm"
-              >
-                <div>
-                  <p className="text-white font-medium">{b.customerName}</p>
-                  <p className="text-xs text-slate-500">{b.status} · {b.type}</p>
-                </div>
-                <p className="font-mono text-white">{formatCurrency(b.totalPrice)}</p>
-              </li>
-            ))}
-            {recentBudgets.length === 0 && (
-              <p className="text-slate-500 text-sm">Nenhum orçamento.</p>
+          <Card>
+            <CardHeader
+              icon={<FileText />}
+              title="Orçamentos recentes"
+              actions={
+                <Link
+                  to={`${ROUTES.admin.budgets}?userId=${user.id}`}
+                  className={buttonClass('ghost', 'sm', 'text-brand-400 hover:text-brand-300')}
+                >
+                  Ver todos
+                </Link>
+              }
+            />
+            {recentBudgets.length === 0 ? (
+              <EmptyState
+                icon={<FileText />}
+                title="Nenhum orçamento"
+                description="Esta oficina ainda não gerou orçamentos."
+              />
+            ) : (
+              <ul className="divide-y divide-slate-800/70">
+                {recentBudgets.map((b) => (
+                  <li key={b.id} className="flex items-center justify-between gap-4 px-5 py-3.5">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-white truncate">{b.customerName}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <Badge tone={statusTone(b.status)} dot>
+                          {b.status}
+                        </Badge>
+                        <span className="text-xs text-slate-500">{b.type}</span>
+                      </div>
+                    </div>
+                    <p className="text-sm font-medium text-white tabular-nums shrink-0">
+                      {formatCurrency(b.totalPrice)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
             )}
-          </ul>
+          </Card>
         </div>
       )}
+
+      {dialog}
     </div>
   );
 }
@@ -514,19 +592,24 @@ function BackLink() {
   return (
     <Link
       to={ROUTES.admin.users}
-      className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white"
+      className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white transition-colors rounded-sm"
     >
       <ArrowLeft size={16} />
-      Voltar à lista
+      Voltar para usuários
     </Link>
   );
 }
 
-function StatChip({ label, value }: { label: string; value: string }) {
+function FinanceItem({ label, value }: { label: string; value: string }) {
   return (
-    <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-      <p className="text-[10px] font-mono uppercase text-slate-500">{label}</p>
-      <p className="text-lg font-bold text-white font-mono">{value}</p>
+    <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-4">
+      <dt className="text-sm text-slate-400">{label}</dt>
+      <dd className="mt-1 text-lg font-semibold text-white tabular-nums">{value}</dd>
     </div>
   );
+}
+
+/** "Proposta aguardando aceite" contém "aceit", mas é pendência: tom de atenção. */
+function statusTone(status: string) {
+  return status.toLowerCase().includes('aguard') ? 'warning' : budgetStatusTone(status);
 }

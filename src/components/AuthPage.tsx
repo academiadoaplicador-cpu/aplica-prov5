@@ -19,6 +19,10 @@ import {
   Home,
   Monitor,
   Shield,
+  Check,
+  ArrowLeft,
+  FileText,
+  Package,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { User as UserType, AreaOfExpertise } from '../types';
@@ -40,21 +44,22 @@ import { AddressFields } from './AddressFields';
 import { PhoneInput, phoneValueFromStored, isValidNationalPhone } from './PhoneInput';
 import { emptyApplicatorAddress, buildAddressSummary, ApplicatorAddress } from '../types/address';
 import { COUNTRY_PHONE_LIST } from '../constants/countries';
+import { Alert, Button, inputClass as uiInputClass, labelClass as uiLabelClass } from './ui';
 
 interface AuthPageProps {
   onLogin: (user: UserType) => void;
 }
 
-const inputClass =
-  'w-full h-10 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-base sm:text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all placeholder:text-slate-600';
-const inputWithIconClass = `${inputClass} pl-11`;
+const inputClass = uiInputClass;
+const inputWithIconClass = cn(uiInputClass, 'pl-10');
+const inputIconClass = 'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500';
 
 const EXPERTISE_ICONS: Record<AreaOfExpertise, React.ReactNode> = {
-  'Superfície Plana': <Layers size={14} />,
-  Veículos: <Car size={14} />,
-  'Móveis e Eletros': <Home size={14} />,
-  'Comunicação Visual': <Monitor size={14} />,
-  PPF: <Shield size={14} />,
+  'Superfície Plana': <Layers size={16} />,
+  Veículos: <Car size={16} />,
+  'Móveis e Eletros': <Home size={16} />,
+  'Comunicação Visual': <Monitor size={16} />,
+  PPF: <Shield size={16} />,
 };
 
 const REGISTER_STEPS = [
@@ -76,56 +81,84 @@ export default function AuthPage({ onLogin }: AuthPageProps) {
   };
 
   return (
-    <div className="relative min-h-screen w-full bg-slate-950 flex flex-col lg:flex-row overflow-x-hidden">
-      <button
-        type="button"
-        onClick={() => navigate(ROUTES.chooseRole)}
-        className="absolute top-[max(1rem,env(safe-area-inset-top))] left-4 sm:left-6 z-20 inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-white transition-colors"
-      >
-        <ChevronLeft size={14} />
-        Escolher outro perfil
-      </button>
+    <div className="min-h-dvh w-full bg-slate-950 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      {/* Painel da marca (só desktop) */}
+      <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden border-r border-slate-800/80 bg-slate-900/40 px-12 py-10 xl:px-16">
+        <div
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_80%_at_0%_0%,rgb(31_95_245/0.16),transparent_60%)]"
+          aria-hidden
+        />
+        <div
+          className="pointer-events-none absolute inset-0 opacity-[0.35] [background-image:linear-gradient(rgb(148_163_184/0.06)_1px,transparent_1px),linear-gradient(90deg,rgb(148_163_184/0.06)_1px,transparent_1px)] [background-size:48px_48px] [mask-image:radial-gradient(ellipse_at_top_left,black,transparent_70%)]"
+          aria-hidden
+        />
+        <div className="relative flex items-center gap-3">
+          <BrandLogo src="/login.png" className="h-10 w-auto" />
+          <span className="text-lg font-semibold tracking-tight text-white">
+            Aplica <span className="text-brand-400">PRO</span>
+          </span>
+        </div>
 
-      {/* Marca e argumentos à esquerda; formulário à direita. Ambos centrados. */}
-      <aside
-        className="relative shrink-0 border-b border-slate-800/80 lg:border-b-0 lg:w-[46%] xl:w-[44%] overflow-hidden lg:[clip-path:polygon(0_0,calc(100%-3.5rem)_0,100%_100%,0_100%)]"
-      >
-        <div
-          className="absolute inset-0 bg-gradient-to-br from-indigo-950/90 via-slate-900 to-slate-950"
-          aria-hidden
-        />
-        <div
-          className="pointer-events-none absolute inset-y-0 right-0 hidden w-px bg-gradient-to-b from-indigo-400/10 via-indigo-400/40 to-indigo-400/10 lg:block"
-          style={{ transform: 'translateX(-1.75rem) skewX(-8deg)', transformOrigin: 'top' }}
-          aria-hidden
-        />
-        <div className="relative z-10 flex min-h-full flex-col justify-center items-center px-6 py-14 sm:px-10 sm:py-16 lg:px-14 lg:pr-24">
+        <div className="relative max-w-md">
           <AuthBrandPanel variant={mode} />
         </div>
+
+        <p className="relative text-xs text-slate-500">© {new Date().getFullYear()} Aplica PRO · Gestão para aplicadores de película</p>
       </aside>
 
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col justify-center items-center px-5 py-10 sm:px-8 sm:py-14 lg:-ml-8 lg:px-12">
-        <div className="w-full max-w-md">
-          <AuthModeToggle mode={mode} onModeChange={setMode} />
-          <div className="mt-6">
-                <AnimatePresence mode="wait" initial={false}>
-                  {mode === 'login' ? (
-                    <LoginForm
-                      key="login"
-                      onLogin={handleAuthenticated}
-                      onGoRegister={() => setMode('register')}
-                    />
-                  ) : (
-                    <RegisterWizard
-                      key="register"
-                      onLogin={handleAuthenticated}
-                      onGoLogin={() => setMode('login')}
-                    />
-                  )}
-          </AnimatePresence>
+      {/* Formulário */}
+      <main className="flex min-h-dvh lg:min-h-0 flex-col px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-8 sm:px-8 lg:px-12">
+        <div className="flex h-12 items-center">
+          <button
+            type="button"
+            onClick={() => navigate(ROUTES.chooseRole)}
+            className="inline-flex items-center gap-2 rounded-md text-sm text-slate-400 hover:text-white transition-colors"
+          >
+            <ArrowLeft size={16} />
+            Escolher outro perfil
+          </button>
+        </div>
+
+        <div className="flex flex-1 items-start sm:items-center justify-center pt-4 pb-6 sm:py-10">
+          <div className="w-full max-w-[420px]">
+            {/* Marca compacta no mobile/tablet */}
+            <div className="mb-8 flex items-center gap-3 lg:hidden">
+              <BrandLogo src="/login.png" className="h-10 w-auto" />
+              <div>
+                <p className="text-base font-semibold tracking-tight text-white leading-tight">
+                  Aplica <span className="text-brand-400">PRO</span>
+                </p>
+                <p className="text-xs text-slate-500">Gestão profissional para aplicadores</p>
+              </div>
+            </div>
+
+            <div className="mb-6 space-y-1.5">
+              <h1 className="text-2xl font-semibold tracking-tight text-white">
+                {mode === 'login' ? 'Entrar na sua conta' : 'Criar conta de aplicador'}
+              </h1>
+            </div>
+
+            <AuthModeToggle mode={mode} onModeChange={setMode} />
+            <div className="mt-6">
+              <AnimatePresence mode="wait" initial={false}>
+                {mode === 'login' ? (
+                  <LoginForm
+                    key="login"
+                    onLogin={handleAuthenticated}
+                    onGoRegister={() => setMode('register')}
+                  />
+                ) : (
+                  <RegisterWizard
+                    key="register"
+                    onLogin={handleAuthenticated}
+                    onGoLogin={() => setMode('login')}
+                  />
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </div>
-      </section>
+      </main>
     </div>
   );
 }
@@ -137,73 +170,55 @@ function AuthModeToggle({
   mode: 'login' | 'register';
   onModeChange: (mode: 'login' | 'register') => void;
 }) {
-  return (
-    <div className="flex gap-2 p-1 bg-slate-950/80 border border-slate-800/80 rounded-xl shrink-0">
-      <button
-        type="button"
-        onClick={() => onModeChange('login')}
-        className={cn(
-          'flex-1 py-2.5 rounded-lg text-sm font-semibold transition-all duration-300',
-          mode === 'login'
-            ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-900/30'
-            : 'text-slate-400 hover:text-slate-200',
-        )}
-      >
-        Entrar
-      </button>
-      <button
-        type="button"
-        onClick={() => onModeChange('register')}
-        className={cn(
-          'flex-1 py-2.5 rounded-lg text-sm font-semibold transition-all duration-300',
-          mode === 'register'
-            ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-900/30'
-            : 'text-slate-400 hover:text-slate-200',
-        )}
-      >
-        Criar conta
-      </button>
-    </div>
+  const item = (value: 'login' | 'register', label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={mode === value}
+      onClick={() => onModeChange(value)}
+      className={cn(
+        'flex-1 h-9 rounded-md text-sm font-medium transition-colors',
+        mode === value ? 'bg-slate-700/70 text-white shadow-sm' : 'text-slate-400 hover:text-white',
+      )}
+    >
+      {label}
+    </button>
   );
-}
-
-function AuthHeader() {
   return (
-    <div className="flex flex-col gap-5 w-full max-w-[340px] items-center text-center mx-auto lg:items-start lg:text-left lg:mx-0">
-      <BrandLogo src="/login.png" className="h-20 sm:h-24 lg:h-28 w-auto shrink-0" />
-      <div className="space-y-2 w-full flex flex-col items-center lg:items-start">
-        <h1 className="text-2xl lg:text-[1.75rem] font-bold text-white tracking-tight leading-tight">
-          APLICA PRO
-        </h1>
-        <p className="text-[10px] text-indigo-400 font-mono uppercase tracking-[0.22em] leading-relaxed">
-          A evolução do aplicador
-        </p>
-        <p className="text-slate-500 text-sm leading-relaxed pt-1">
-          Gestão profissional para envelopadores
-        </p>
-      </div>
+    <div role="tablist" aria-label="Entrar ou criar conta" className="flex gap-1 rounded-lg bg-slate-900 p-1 ring-1 ring-slate-800">
+      {item('login', 'Entrar')}
+      {item('register', 'Criar conta')}
     </div>
   );
 }
 
 const LOGIN_HIGHLIGHTS = [
-  { icon: Briefcase, text: 'Painel de orçamentos e histórico de clientes' },
-  { icon: Layers, text: 'Materiais, veículos e catálogo sempre à mão' },
-  { icon: Shield, text: 'Acesso seguro à sua conta profissional' },
+  { icon: FileText, title: 'Orçamentos em minutos', text: 'Automotivo e decorativo, com histórico de clientes.' },
+  { icon: Package, title: 'Catálogo sempre à mão', text: 'Materiais, veículos e eletros prontos para orçar.' },
+  { icon: Shield, title: 'Acesso seguro', text: 'Sua conta profissional protegida por senha.' },
 ];
 
 const REGISTER_HIGHLIGHTS = [
-  { icon: Briefcase, text: 'Orçamentos automotivos e decorativos' },
-  { icon: Layers, text: 'Catálogo de materiais e veículos' },
-  { icon: Shield, text: 'Dados seguros para sua rede de aplicadores' },
+  { icon: Briefcase, title: 'Orçamentos automotivos e decorativos', text: 'Material, mão de obra e margem no mesmo cálculo.' },
+  { icon: Layers, title: 'Catálogo de materiais e veículos', text: 'Base compartilhada pela rede de aplicadores.' },
+  { icon: Shield, title: 'Dados seguros', text: 'Informações protegidas para a sua rede de aplicadores.' },
 ];
 
 function AuthBrandPanel({ variant }: { variant: 'login' | 'register' }) {
   const highlights = variant === 'register' ? REGISTER_HIGHLIGHTS : LOGIN_HIGHLIGHTS;
 
   return (
-    <div className="flex flex-col gap-8 lg:gap-10">
-      <AuthHeader />
+    <div className="space-y-10">
+      <div className="space-y-4">
+        <p className="text-sm font-medium text-brand-400">A evolução do aplicador</p>
+        <h2 className="text-3xl xl:text-4xl font-semibold tracking-tight text-white leading-tight text-balance">
+          Gestão profissional para envelopadores
+        </h2>
+        <p className="text-base text-slate-400 leading-relaxed">
+          Orce, acompanhe e entregue serviços de envelopamento com precisão — do cálculo do material ao pedido do
+          cliente.
+        </p>
+      </div>
       <AnimatePresence mode="wait" initial={false}>
         <motion.ul
           key={variant}
@@ -211,17 +226,17 @@ function AuthBrandPanel({ variant }: { variant: 'login' | 'register' }) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={authSwitchTransition}
-          className="flex flex-col gap-3.5 w-full max-w-[340px]"
+          className="space-y-5"
         >
-          {highlights.map(({ icon: Icon, text }) => (
-            <li
-              key={text}
-              className="flex items-center gap-3 text-slate-400 text-sm leading-snug"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-600/15 border border-indigo-500/25 text-indigo-400">
+          {highlights.map(({ icon: Icon, title, text }) => (
+            <li key={title} className="flex items-start gap-4">
+              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-500/10 text-brand-400 ring-1 ring-brand-500/20">
                 <Icon size={18} />
               </span>
-              <span className="flex-1">{text}</span>
+              <div className="min-w-0 pt-0.5">
+                <p className="text-sm font-medium text-white">{title}</p>
+                <p className="text-sm text-slate-400 leading-relaxed">{text}</p>
+              </div>
             </li>
           ))}
         </motion.ul>
@@ -272,47 +287,53 @@ function LoginForm({
     >
       {error && <ErrorBanner message={error} />}
 
-      <Field label="E-mail">
+      <Field label="E-mail" htmlFor="login-email">
         <div className="relative">
+          <Mail className={inputIconClass} size={16} />
           <input
+            id="login-email"
             type="email"
             required
+            autoComplete="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="seu@email.com"
+            aria-invalid={error ? true : undefined}
             className={inputWithIconClass}
           />
-          <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
         </div>
       </Field>
 
-      <Field label="Senha">
+      <Field label="Senha" htmlFor="login-password">
         <div className="relative">
+          <Lock className={inputIconClass} size={16} />
           <input
+            id="login-password"
             type="password"
             required
             minLength={6}
+            autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
+            placeholder="Sua senha"
+            aria-invalid={error ? true : undefined}
             className={inputWithIconClass}
           />
-          <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
         </div>
       </Field>
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold py-3 rounded-xl shadow-lg shadow-indigo-900/20 transition-all font-mono tracking-wider"
-      >
-        {loading ? 'ENTRANDO...' : 'ACESSAR PAINEL'}
-      </button>
+      <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
+        {loading ? 'Entrando…' : 'Entrar'}
+      </Button>
 
-      <p className="text-center text-sm text-slate-500">
+      <p className="text-center text-sm text-slate-400">
         Não tem conta?{' '}
-        <button type="button" onClick={onGoRegister} className="text-indigo-400 hover:text-indigo-300 font-medium">
-          Cadastre-se
+        <button
+          type="button"
+          onClick={onGoRegister}
+          className="rounded-sm font-medium text-brand-400 hover:text-brand-300 hover:underline underline-offset-4"
+        >
+          Cadastre sua oficina
         </button>
       </p>
     </motion.form>
@@ -461,10 +482,7 @@ function RegisterWizard({
     >
       <RegisterStepIndicator currentStep={step} />
 
-      <div className="space-y-1">
-        <h2 className="text-lg font-bold text-white">{REGISTER_STEPS[step - 1].title}</h2>
-        <p className="text-sm text-slate-400">{REGISTER_STEPS[step - 1].subtitle}</p>
-      </div>
+      <h2 className="text-base font-semibold text-white">{REGISTER_STEPS[step - 1].subtitle}</h2>
 
       {error && <ErrorBanner message={error} />}
 
@@ -478,51 +496,62 @@ function RegisterWizard({
             transition={authStepTransition}
             className="space-y-4"
           >
-            <Field label="Nome da empresa / oficina">
+            <Field label="Nome da empresa / oficina" htmlFor="reg-business">
               <div className="relative">
+                <Building className={inputIconClass} size={16} />
                 <input
+                  id="reg-business"
                   type="text"
                   required
+                  autoComplete="organization"
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder="Ex: Prime Wrap Studios"
+                  placeholder="Ex.: Prime Wrap Studios"
                   className={inputWithIconClass}
                 />
-                <Building className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
               </div>
             </Field>
-            <Field label="E-mail profissional">
+            <Field label="E-mail profissional" htmlFor="reg-email">
               <div className="relative">
+                <Mail className={inputIconClass} size={16} />
                 <input
+                  id="reg-email"
                   type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="seu@email.com"
                   className={inputWithIconClass}
                 />
-                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
               </div>
             </Field>
-            <Field label="Senha">
+            <Field label="Senha" htmlFor="reg-password">
               <div className="relative">
+                <Lock className={inputIconClass} size={16} />
                 <input
+                  id="reg-password"
                   type="password"
                   required
                   minLength={PASSWORD_MIN_LENGTH}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={`Mínimo ${PASSWORD_MIN_LENGTH} caracteres com letra, número e símbolo`}
+                  placeholder={`Mínimo de ${PASSWORD_MIN_LENGTH} caracteres`}
                   className={inputWithIconClass}
                   autoComplete="new-password"
                 />
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
               </div>
-              <PasswordChecklist password={password} />
+              {password ? (
+                <PasswordChecklist password={password} />
+              ) : (
+                <p className="mt-1.5 text-xs text-slate-500">Use letra, número e símbolo.</p>
+              )}
             </Field>
-            <Field label="Confirmar senha">
+            <Field label="Confirmar senha" htmlFor="reg-password-confirm">
               <div className="relative">
+                <Lock className={inputIconClass} size={16} />
                 <input
+                  id="reg-password-confirm"
                   type="password"
                   required
                   value={confirmPassword}
@@ -530,11 +559,11 @@ function RegisterWizard({
                   placeholder="Repita a senha"
                   className={inputWithIconClass}
                   autoComplete="new-password"
+                  aria-invalid={confirmPassword && password !== confirmPassword ? true : undefined}
                 />
-                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
               </div>
               {confirmPassword && password !== confirmPassword && (
-                <p className="text-xs text-red-400 mt-1">As senhas não coincidem.</p>
+                <p className="mt-1.5 text-xs text-red-400">As senhas não coincidem.</p>
               )}
             </Field>
           </motion.div>
@@ -549,10 +578,15 @@ function RegisterWizard({
             transition={authStepTransition}
             className="space-y-4"
           >
-            <p className="text-sm text-slate-500 -mt-1">
-              Endereço da oficina para contato e uso interno da rede.
+            <p className="text-sm text-slate-400 -mt-2">
+              Para contato e uso interno da rede.
             </p>
-            <AddressFields value={address} onChange={setAddress} />
+            <AddressFields
+              value={address}
+              onChange={setAddress}
+              inputClass={uiInputClass}
+              labelClass={cn(uiLabelClass, 'font-sans')}
+            />
           </motion.div>
         )}
 
@@ -565,17 +599,19 @@ function RegisterWizard({
             transition={authStepTransition}
             className="space-y-4"
           >
-            <Field label="Nome completo do aplicador">
+            <Field label="Nome completo do aplicador" htmlFor="reg-fullname">
               <div className="relative">
+                <User className={inputIconClass} size={16} />
                 <input
+                  id="reg-fullname"
                   type="text"
                   required
+                  autoComplete="name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Ex: João da Silva"
+                  placeholder="Ex.: João da Silva"
                   className={inputWithIconClass}
                 />
-                <User className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={18} />
               </div>
             </Field>
             <Field label="Telefone (com código do país)">
@@ -589,53 +625,65 @@ function RegisterWizard({
                 placeholder="0"
               />
             </Field>
-            <Field label="Áreas de especialidade">
-              <div className="grid grid-cols-1 gap-2 max-h-40 overflow-y-auto pr-1">
-                {EXPERTISE_OPTIONS.map((area) => (
-                  <button
-                    key={area}
-                    type="button"
-                    onClick={() => toggleExpertise(area)}
-                    className={cn(
-                      'flex items-center gap-3 p-3 rounded-xl border text-left text-sm transition-all',
-                      areasOfExpertise.includes(area)
-                        ? 'bg-indigo-600/10 border-indigo-500/40 text-indigo-200'
-                        : 'bg-slate-950/50 border-slate-800 text-slate-500',
-                    )}
-                  >
-                    <span className="text-indigo-400">{EXPERTISE_ICONS[area]}</span>
-                    <span className="flex-1 font-medium">{area}</span>
-                    {areasOfExpertise.includes(area) && (
-                      <CheckCircle2 size={16} className="text-indigo-400" />
-                    )}
-                  </button>
-                ))}
+            <fieldset>
+              <legend className={uiLabelClass}>Áreas de especialidade</legend>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {EXPERTISE_OPTIONS.map((area) => {
+                  const active = areasOfExpertise.includes(area);
+                  return (
+                    <button
+                      key={area}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleExpertise(area)}
+                      className={cn(
+                        'flex items-center gap-3 h-11 px-3 rounded-lg border text-left text-sm transition-colors',
+                        active
+                          ? 'bg-brand-500/10 border-brand-500/40 text-white'
+                          : 'bg-slate-950/60 border-slate-700/80 text-slate-300 hover:border-slate-600',
+                      )}
+                    >
+                      <span className={active ? 'text-brand-400' : 'text-slate-500'}>{EXPERTISE_ICONS[area]}</span>
+                      <span className="flex-1 font-medium">{area}</span>
+                      <span
+                        className={cn(
+                          'grid size-4 place-items-center rounded border',
+                          active ? 'border-brand-500 bg-brand-500 text-white' : 'border-slate-600',
+                        )}
+                      >
+                        {active && <Check size={12} strokeWidth={3} />}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-            </Field>
+            </fieldset>
 
-            <div className="flex gap-4">
+            <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
                 onClick={() => photoRef.current?.click()}
-                className="flex-1 flex flex-col items-center gap-2 p-4 border border-dashed border-slate-700 rounded-xl hover:border-indigo-500/50 transition-colors"
+                className="flex flex-col items-center justify-center gap-2 min-h-24 p-4 rounded-lg border border-dashed border-slate-700 bg-slate-950/40 hover:border-brand-500/50 hover:bg-slate-900/60 transition-colors"
               >
                 {photoUrl ? (
-                  <img src={photoUrl} alt="" className="w-14 h-14 rounded-lg object-cover" />
+                  <img src={photoUrl} alt="" className="size-12 rounded-lg object-cover" />
                 ) : (
-                  <Camera className="text-indigo-400" size={24} />
+                  <Camera className="text-slate-400" size={20} />
                 )}
                 <span className="text-xs text-slate-400 text-center leading-tight">
-                  Logo / foto (opcional)
+                  {photoUrl ? 'Trocar logo / foto' : 'Logo ou foto'}
+                  <span className="block text-slate-500">Opcional</span>
                 </span>
               </button>
               <button
                 type="button"
                 onClick={() => docRef.current?.click()}
-                className="flex-1 flex flex-col items-center gap-2 p-4 border border-dashed border-slate-700 rounded-xl hover:border-indigo-500/50 transition-colors"
+                className="flex flex-col items-center justify-center gap-2 min-h-24 p-4 rounded-lg border border-dashed border-slate-700 bg-slate-950/40 hover:border-brand-500/50 hover:bg-slate-900/60 transition-colors"
               >
-                <Upload className="text-indigo-400" size={24} />
-                <span className="text-xs text-slate-400">
-                  Documentos {documentsUrls.length > 0 ? `(${documentsUrls.length})` : '(opcional)'}
+                <Upload className="text-slate-400" size={20} />
+                <span className="text-xs text-slate-400 text-center leading-tight">
+                  Documentos{documentsUrls.length > 0 ? ` (${documentsUrls.length})` : ''}
+                  <span className="block text-slate-500">Opcional</span>
                 </span>
               </button>
             </div>
@@ -643,28 +691,25 @@ function RegisterWizard({
             <input ref={docRef} type="file" multiple className="hidden" onChange={handleDocs} />
 
             {documentsUrls.length > 0 && (
-              <ul className="space-y-1">
+              <ul className="space-y-1.5">
                 {documentsUrls.map((doc, i) => (
                   <li
                     key={i}
-                    className="flex items-center gap-2 text-xs text-slate-400 font-mono bg-slate-950 px-3 py-2 rounded-lg border border-slate-800"
+                    className="flex items-center gap-2 text-xs text-slate-300 bg-slate-950/60 px-3 py-2 rounded-lg border border-slate-800"
                   >
-                    <FileCheck size={12} className="text-indigo-500 shrink-0" />
+                    <FileCheck size={14} className="text-emerald-400 shrink-0" />
                     <span className="truncate">{doc}</span>
                   </li>
                 ))}
               </ul>
             )}
 
-            <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 text-sm text-slate-400 space-y-1.5">
+            <div className="rounded-lg border border-slate-800 bg-slate-900/50 p-4 text-sm text-slate-400 space-y-1.5">
+              <p className="text-xs text-slate-500">Resumo do cadastro</p>
               <p className="font-medium text-white">{businessName || 'Sua oficina'}</p>
-              {address.city && (
-                <p className="text-xs">
-                  {buildAddressSummary(address)}
-                </p>
-              )}
+              {address.city && <p className="text-xs">{buildAddressSummary(address)}</p>}
               <p className="flex items-center gap-2">
-                <Briefcase size={12} className="text-indigo-400 shrink-0" />
+                <Briefcase size={14} className="text-slate-500 shrink-0" />
                 {fullName || 'Aplicador'} · {experienceYears} ano(s)
               </p>
               <p>{areasOfExpertise.length} especialidade(s) selecionada(s)</p>
@@ -673,38 +718,23 @@ function RegisterWizard({
         )}
       </AnimatePresence>
 
-      <div className="flex gap-3 pt-2">
+      <div className="flex gap-3 pt-1">
         {step > 1 && (
-          <button
-            type="button"
-            onClick={prevStep}
-            className="flex items-center justify-center gap-1 px-4 py-3 rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-800 transition-colors"
-          >
-            <ChevronLeft size={18} />
+          <Button variant="secondary" size="lg" icon={<ChevronLeft />} onClick={prevStep}>
             Voltar
-          </button>
+          </Button>
         )}
         {step < 3 ? (
-          <button
-            type="button"
-            onClick={nextStep}
-            className="flex-1 flex items-center justify-center gap-1 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-3 rounded-xl transition-colors"
-          >
+          <Button variant="primary" size="lg" className="flex-1" iconRight={<ChevronRight />} onClick={nextStep}>
             Continuar
-            <ChevronRight size={18} />
-          </button>
+          </Button>
         ) : (
-          <div className="flex-1 flex flex-col gap-1">
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={loading}
-              className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white font-semibold py-3 rounded-xl transition-all font-mono tracking-wider"
-            >
-              {loading ? 'CRIANDO CONTA...' : 'FINALIZAR CADASTRO'}
-            </button>
+          <div className="flex-1 flex flex-col gap-2">
+            <Button variant="primary" size="lg" fullWidth loading={loading} onClick={handleSubmit}>
+              {loading ? 'Criando conta…' : 'Finalizar cadastro'}
+            </Button>
             {loading && (
-              <p className="text-[10px] text-slate-500 text-center">
+              <p className="text-xs text-slate-500 text-center">
                 Pode levar até 30 segundos em conexões lentas. Não feche a página.
               </p>
             )}
@@ -712,9 +742,13 @@ function RegisterWizard({
         )}
       </div>
 
-      <p className="text-center text-sm text-slate-500">
+      <p className="text-center text-sm text-slate-400">
         Já tem conta?{' '}
-        <button type="button" onClick={onGoLogin} className="text-indigo-400 hover:text-indigo-300 font-medium">
+        <button
+          type="button"
+          onClick={onGoLogin}
+          className="rounded-sm font-medium text-brand-400 hover:text-brand-300 hover:underline underline-offset-4"
+        >
           Entrar
         </button>
       </p>
@@ -724,43 +758,46 @@ function RegisterWizard({
 
 function RegisterStepIndicator({ currentStep }: { currentStep: number }) {
   return (
-    <nav aria-label="Etapas do cadastro" className="grid grid-cols-3 gap-2 sm:gap-3">
-      {REGISTER_STEPS.map((s, i) => {
-        const n = i + 1;
-        const active = n === currentStep;
-        const done = n < currentStep;
+    <nav aria-label="Etapas do cadastro">
+      <ol className="flex items-center">
+        {REGISTER_STEPS.map((s, i) => {
+          const n = i + 1;
+          const active = n === currentStep;
+          const done = n < currentStep;
 
-        return (
-          <div
-            key={s.title}
-            className={cn(
-              'flex flex-col items-center gap-2 rounded-xl border px-2 py-2.5 text-center transition-colors',
-              active && 'border-indigo-500/50 bg-indigo-600/10',
-              done && 'border-indigo-500/25 bg-indigo-600/5',
-              !active && !done && 'border-slate-800 bg-slate-950/40',
-            )}
-          >
-            <span
-              className={cn(
-                'flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold',
-                active && 'bg-indigo-600 text-white',
-                done && 'bg-indigo-600/30 text-indigo-300',
-                !active && !done && 'bg-slate-800 text-slate-500',
+          return (
+            <li key={s.title} className={cn('flex items-center', i < REGISTER_STEPS.length - 1 && 'flex-1')}>
+              <div className="flex items-center gap-2" aria-current={active ? 'step' : undefined}>
+                <span
+                  className={cn(
+                    'grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold tabular-nums transition-colors',
+                    active && 'bg-brand-600 text-white ring-4 ring-brand-500/20',
+                    done && 'bg-brand-500/15 text-brand-300 ring-1 ring-brand-500/40',
+                    !active && !done && 'bg-slate-900 text-slate-500 ring-1 ring-slate-700',
+                  )}
+                >
+                  {done ? <Check size={14} strokeWidth={3} /> : n}
+                </span>
+                <span
+                  className={cn(
+                    'text-sm font-medium whitespace-nowrap',
+                    !active && 'max-[380px]:sr-only',
+                    active ? 'text-white' : done ? 'text-slate-300' : 'text-slate-500',
+                  )}
+                >
+                  {s.title}
+                </span>
+              </div>
+              {i < REGISTER_STEPS.length - 1 && (
+                <span
+                  className={cn('mx-2 sm:mx-3 h-px flex-1 min-w-3', done ? 'bg-brand-500/50' : 'bg-slate-800')}
+                  aria-hidden
+                />
               )}
-            >
-              {done ? <CheckCircle2 size={14} /> : n}
-            </span>
-            <span
-              className={cn(
-                'text-[10px] font-mono uppercase tracking-wide leading-tight',
-                active ? 'text-indigo-300' : done ? 'text-slate-400' : 'text-slate-600',
-              )}
-            >
-              {s.title}
-            </span>
-          </div>
-        );
-      })}
+            </li>
+          );
+        })}
+      </ol>
     </nav>
   );
 }
@@ -776,15 +813,9 @@ function PasswordChecklist({ password }: { password: string }) {
         return (
           <li
             key={id}
-            className={cn(
-              'flex items-center gap-1.5 text-xs',
-              ok ? 'text-emerald-400' : 'text-slate-500',
-            )}
+            className={cn('flex items-center gap-1.5 text-xs', ok ? 'text-emerald-400' : 'text-slate-500')}
           >
-            <CheckCircle2
-              size={12}
-              className={ok ? 'text-emerald-400' : 'text-slate-700'}
-            />
+            <CheckCircle2 size={12} className={ok ? 'text-emerald-400' : 'text-slate-600'} />
             <span>{label}</span>
           </li>
         );
@@ -793,19 +824,17 @@ function PasswordChecklist({ password }: { password: string }) {
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-2">
-      <label className="text-sm font-medium text-slate-300 ml-1">{label}</label>
+    <div className="min-w-0">
+      <label htmlFor={htmlFor} className={uiLabelClass}>
+        {label}
+      </label>
       {children}
     </div>
   );
 }
 
 function ErrorBanner({ message }: { message: string }) {
-  return (
-    <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-4 py-2">
-      {message}
-    </p>
-  );
+  return <Alert tone="danger">{message}</Alert>;
 }

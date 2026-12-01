@@ -3,7 +3,9 @@ import { Save } from 'lucide-react';
 import { Appliance } from '../../types';
 import { cn } from '../../lib/utils';
 import SidePanel from '../SidePanel';
-import PageButton from './PageButton';
+import Button from '../ui/Button';
+import { Alert } from '../ui/Feedback';
+import { Field, Input, inputClass } from '../ui/Field';
 
 type Dimension = 'width' | 'height' | 'depth';
 
@@ -85,87 +87,74 @@ export default function ApplianceFormPanel({
     <SidePanel
       open={Boolean(appliance)}
       onClose={onClose}
-      eyebrow={isNew ? 'Novo eletro' : 'Editar eletro'}
+      eyebrow={isNew ? 'Novo eletrodoméstico' : 'Editar eletrodoméstico'}
       title={title}
       footer={
         <>
-          <PageButton variant="secondary" onClick={onClose} disabled={saving}>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancelar
-          </PageButton>
-          <PageButton
+          </Button>
+          <Button
             variant="primary"
-            icon={<Save size={16} />}
+            icon={<Save />}
             loading={saving}
             onClick={() => void handleSave()}
           >
-            {isNew ? 'Cadastrar' : 'Salvar'}
-          </PageButton>
+            {isNew ? 'Cadastrar eletro' : 'Salvar alterações'}
+          </Button>
         </>
       }
     >
       {draft && (
-        <div className="space-y-5">
-          {error && (
-            <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-              {error}
-            </p>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Marca *" value={draft.make} onChange={(v) => update({ make: v })} />
-            <Field label="Modelo *" value={draft.model} onChange={(v) => update({ model: v })} />
-            <div className="sm:col-span-2">
+        <div className="space-y-7">
+          {error && <Alert tone="danger">{error}</Alert>}
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-slate-200">Identificação</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="Marca" htmlFor="appliance-make" required>
+                <Input id="appliance-make" value={draft.make} onChange={(e) => update({ make: e.target.value })} placeholder="Ex.: Brastemp" />
+              </Field>
+              <Field label="Modelo" htmlFor="appliance-model" required>
+                <Input id="appliance-model" value={draft.model} onChange={(e) => update({ model: e.target.value })} />
+              </Field>
               <Field
-                label="Tipo *"
-                value={draft.type}
-                onChange={(v) => update({ type: v })}
+                label="Tipo"
+                htmlFor="appliance-type"
+                required
                 hint="Ex.: Geladeira, Fogão, Lava-louças"
-              />
+                className="sm:col-span-2"
+              >
+                <Input id="appliance-type" value={draft.type} onChange={(e) => update({ type: e.target.value })} />
+              </Field>
             </div>
-            {DIMENSIONS.map(({ field, label }) => (
-              <Field
-                key={field}
-                label={label}
-                value={dims[field]}
-                onChange={(v) => setDims((prev) => ({ ...prev, [field]: v }))}
-                inputMode="decimal"
-                mono
-              />
-            ))}
-          </div>
+          </section>
+          <section className="space-y-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-200">Dimensões</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Em metros. Aceita vírgula (ex.: 0,70).</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {DIMENSIONS.map(({ field, label }) => (
+                <Field key={field} label={label.replace(' (m) *', '')} htmlFor={`appliance-${field}`} required>
+                  <div className="relative">
+                    <input
+                      id={`appliance-${field}`}
+                      value={dims[field]}
+                      inputMode="decimal"
+                      placeholder="0,00"
+                      onChange={(e) => setDims((prev) => ({ ...prev, [field]: e.target.value }))}
+                      className={cn(inputClass, 'pr-8 tabular-nums')}
+                    />
+                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">
+                      m
+                    </span>
+                  </div>
+                </Field>
+              ))}
+            </div>
+          </section>
         </div>
       )}
     </SidePanel>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-  hint,
-  mono,
-  inputMode,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  hint?: string;
-  mono?: boolean;
-  inputMode?: 'decimal' | 'text';
-}) {
-  return (
-    <div className="space-y-1">
-      <label className="text-[9px] uppercase font-mono text-slate-500">{label}</label>
-      <input
-        value={value}
-        inputMode={inputMode}
-        onChange={(e) => onChange(e.target.value)}
-        className={cn(
-          'w-full h-10 bg-slate-950 border border-slate-800 rounded-lg px-2.5 text-base sm:text-sm text-white',
-          mono && 'font-mono',
-        )}
-      />
-      {hint && <span className="text-[10px] text-slate-500">{hint}</span>}
-    </div>
   );
 }

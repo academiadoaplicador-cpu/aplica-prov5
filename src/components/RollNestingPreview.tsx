@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { Scissors } from 'lucide-react';
+import { Alert } from './ui/Feedback';
 import { cn } from '../lib/utils';
 import {
   packPartsIntoRolls,
@@ -55,39 +56,30 @@ function categoryForPart(sourceId: string): PartCategory | undefined {
   return PART_CATEGORY_BY_SOURCE_ID[sourceId];
 }
 
-const CATEGORY_TONE: Record<PartCategory, { box: string; selected: string }> = {
+const CATEGORY_TONE: Record<PartCategory, { box: string; selected: string; swatch: string; label: string }> = {
   panel: {
-    box: 'border-indigo-500/40 bg-indigo-950/60 text-indigo-100 hover:border-indigo-400/60',
-    selected:
-      'border-[3px] border-indigo-300 bg-indigo-500/40 ring-2 ring-indigo-300/50 shadow-lg shadow-indigo-900/50',
+    box: 'border-brand-400/50 bg-brand-950/70 text-brand-100 hover:border-brand-300/70',
+    selected: 'border-brand-200 bg-brand-500/45 text-white ring-2 ring-brand-300/40',
+    swatch: 'border-brand-400/60 bg-brand-950',
+    label: 'Painéis',
   },
   opening: {
-    box: 'border-emerald-500/40 bg-emerald-950/60 text-emerald-100 hover:border-emerald-400/60',
-    selected:
-      'border-[3px] border-emerald-300 bg-emerald-500/40 ring-2 ring-emerald-300/50 shadow-lg shadow-emerald-900/50',
+    box: 'border-teal-400/45 bg-teal-950/70 text-teal-100 hover:border-teal-300/70',
+    selected: 'border-teal-200 bg-teal-500/40 text-white ring-2 ring-teal-300/40',
+    swatch: 'border-teal-400/60 bg-teal-950',
+    label: 'Portas e tampa',
   },
   structural: {
-    box: 'border-slate-600/50 bg-slate-800/70 text-slate-300 hover:border-slate-500/70',
-    selected:
-      'border-[3px] border-slate-300 bg-slate-700/60 ring-2 ring-slate-300/40 shadow-lg shadow-slate-900/50',
+    box: 'border-slate-500/60 bg-slate-800/80 text-slate-200 hover:border-slate-400/70',
+    selected: 'border-slate-200 bg-slate-600/70 text-white ring-2 ring-slate-300/40',
+    swatch: 'border-slate-500/70 bg-slate-800',
+    label: 'Demais peças',
   },
 };
 
-function fallbackTone(accent: Accent) {
-  return accent === 'emerald' ? CATEGORY_TONE.opening : CATEGORY_TONE.panel;
-}
-
-function accentTheme(accent: Accent) {
-  if (accent === 'emerald') {
-    return {
-      title: 'text-emerald-400',
-      footerAccent: 'text-emerald-400',
-    };
-  }
-  return {
-    title: 'text-indigo-400',
-    footerAccent: 'text-indigo-400',
-  };
+/** Sem categoria (peças do decorativo): mesmo tom de "painéis" nas duas calculadoras. */
+function fallbackTone(_accent: Accent) {
+  return CATEGORY_TONE.panel;
 }
 
 const ROLL_VISUAL_HEIGHT_PX = 140;
@@ -114,7 +106,6 @@ export default function RollNestingPreview({
   vehicleQuantity = 1,
   caption,
 }: RollNestingPreviewProps) {
-  const theme = accentTheme(accent);
   const fleetSize = Math.max(1, Math.floor(vehicleQuantity));
   const nesting = useMemo(
     () => packPartsIntoRolls(repeatPartsForFleet(parts, fleetSize), rollWidth, rollLength),
@@ -150,42 +141,58 @@ export default function RollNestingPreview({
     setSelectedPartId((current) => (current === partId ? null : partId));
   };
 
+  const usedCategories = useMemo(() => {
+    const found = new Set<PartCategory>();
+    for (const part of nesting.placed) {
+      const category = categoryForPart(part.baseId ?? part.sourceId ?? part.id);
+      if (category) found.add(category);
+    }
+    return (Object.keys(CATEGORY_TONE) as PartCategory[]).filter((c) => found.has(c));
+  }, [nesting.placed]);
+
   return (
-    <section className="bg-slate-900/50 border border-slate-800 rounded-2xl p-4 sm:p-6 space-y-4 sm:space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-        <div>
-          <h3 className={cn('text-xs font-mono uppercase tracking-widest', theme.title)}>
-            Plano de corte &middot; Rolo {formatMeters(rollWidth)} &times; {formatMeters(rollLength)} m
-          </h3>
-          {materialLabel && (
-            <p className="text-sm text-slate-400 mt-1">{materialLabel}</p>
-          )}
-          {caption && <p className="text-[11px] text-slate-500 mt-0.5">{caption}</p>}
-          {fleetSize > 1 && nesting.usedLength > 0.001 && (
-            <p className="text-[10px] text-slate-500 mt-1.5 italic">
-              {fleetSize} veículos &middot; {formatMeters(nesting.usedLength / fleetSize)} m por veículo em média
-            </p>
-          )}
+    <section className="rounded-xl border border-slate-800 bg-slate-900/50 shadow-(--shadow-card)">
+      <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 px-4 pt-4 pb-3.5 sm:px-5 sm:pt-5 sm:pb-4">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-slate-800/80 text-slate-300">
+            <Scissors size={16} />
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-[15px] font-semibold leading-6 text-white">
+              Plano de corte
+              <span className="font-normal text-slate-400 tabular-nums">
+                {' '}· rolo {formatMeters(rollWidth)} × {formatMeters(rollLength)} m
+              </span>
+            </h3>
+            {materialLabel && <p className="mt-0.5 text-sm text-slate-400 break-words">{materialLabel}</p>}
+            {caption && <p className="mt-0.5 text-xs text-slate-500 break-words">{caption}</p>}
+            {fleetSize > 1 && nesting.usedLength > 0.001 && (
+              <p className="mt-1 text-xs text-slate-500 tabular-nums">
+                {fleetSize} veículos · {formatMeters(nesting.usedLength / fleetSize)} m por veículo em média
+              </p>
+            )}
+          </div>
         </div>
-        <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500 shrink-0">
-          escala 1:{displayScale}
+        <span className="mt-1 shrink-0 text-xs text-slate-500 tabular-nums max-sm:hidden" title="Escala aproximada do desenho">
+          Escala 1:{displayScale}
         </span>
       </div>
 
+      <div className="space-y-4 p-4 sm:p-5">
       {rolls.length > 1 && (
         <ul className="flex flex-wrap gap-2" aria-label="Metragem por rolo">
           {rolls.map((roll) => (
             <li
               key={roll.index}
-              className="rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-1.5 text-[11px] text-slate-300"
+              className="rounded-md border border-slate-800 bg-slate-950/60 px-2.5 py-1 text-xs text-slate-300"
             >
-              <span className="font-bold text-white">Rolo {roll.index + 1}</span>
+              <span className="font-medium text-white">Rolo {roll.index + 1}</span>
               {roll.index > 0 && <span className="text-slate-500"> (complementar)</span>}
-              <span className="font-mono tabular-nums">
+              <span className="tabular-nums">
                 {' '}&middot; {formatMeters(roll.usedLength)} de {formatMeters(rollLength)} m
               </span>
               {roll.leftoverLength > 0.001 && (
-                <span className="text-slate-500 font-mono tabular-nums">
+                <span className="text-slate-500 tabular-nums">
                   {' '}&middot; sobra {formatMeters(roll.leftoverLength)} m
                 </span>
               )}
@@ -196,19 +203,19 @@ export default function RollNestingPreview({
 
       <div
         ref={scrollContainerRef}
-        className="rounded-xl border border-dashed border-slate-700 bg-slate-950/60 p-3 sm:p-4 overflow-x-auto overscroll-x-contain"
+        className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 sm:p-4 overflow-x-auto overscroll-x-contain"
         onClick={() => setSelectedPartId(null)}
       >
         <div className="space-y-3 mx-auto" style={{ width: rollVisualWidthPx, minWidth: 280 }}>
           {rolls.map((roll) => (
             <div key={roll.index} className="space-y-1">
               {rolls.length > 1 && (
-                <p className="sticky left-0 w-fit text-[9px] font-mono uppercase tracking-widest text-slate-500">
+                <p className="sticky left-0 w-fit text-xs text-slate-500 tabular-nums">
                   Rolo {roll.index + 1} &middot; {formatMeters(roll.usedLength)} m
                 </p>
               )}
               <div
-                className="relative rounded-md border border-slate-800/80"
+                className="relative rounded-md border border-slate-700/70 bg-slate-900/40"
                 style={{ width: rollVisualWidthPx, minWidth: 280, height: ROLL_VISUAL_HEIGHT_PX }}
               >
                 {nesting.placed
@@ -234,8 +241,9 @@ export default function RollNestingPreview({
                           togglePartSelection(part.id);
                         }}
                         className={cn(
-                          'absolute flex items-center justify-center text-center overflow-hidden transition-all duration-200 cursor-pointer p-0 font-inherit border-2 rounded-md',
-                          isSelected ? cn(tone.selected, 'z-20 scale-[1.02]') : cn(tone.box, 'z-10'),
+                          'absolute flex items-center justify-center text-center overflow-hidden transition-[opacity,background-color,border-color] duration-200 cursor-pointer p-0 font-inherit border rounded-[3px]',
+                          'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-400',
+                          isSelected ? cn(tone.selected, 'z-20') : cn(tone.box, 'z-10'),
                           isDimmed && 'opacity-35 saturate-50',
                         )}
                         style={{ left: leftPx, top: topPx, width: widthPx, height: heightPx }}
@@ -245,17 +253,17 @@ export default function RollNestingPreview({
                       >
                         {isNarrowTall ? (
                           <span
-                            className="text-[8px] font-bold uppercase tracking-wide px-0.5"
+                            className="text-[9px] font-medium leading-none px-0.5"
                             style={{ writingMode: 'vertical-rl' }}
                           >
-                            {part.name.toUpperCase()}
+                            {part.name}
                           </span>
                         ) : showName ? (
-                          <span className="text-[8px] sm:text-[9px] font-bold uppercase leading-tight px-0.5 line-clamp-3">
-                            {part.name.toUpperCase()}
+                          <span className="text-[9px] sm:text-[10px] font-medium leading-tight px-0.5 line-clamp-3">
+                            {part.name}
                           </span>
                         ) : (
-                          <span className="text-[6px] font-bold uppercase truncate w-full px-0.5">
+                          <span className="text-[7px] font-medium truncate w-full px-0.5">
                             {part.name.slice(0, 4)}
                           </span>
                         )}
@@ -265,14 +273,12 @@ export default function RollNestingPreview({
 
                 {roll.leftoverLength > 0.001 && (
                   <div
-                    className="absolute top-0 bottom-0 bg-slate-600/40 border-l-2 border-dashed border-slate-400/50 flex items-center justify-center z-0 rounded-r-md"
+                    className="absolute top-0 bottom-0 bg-slate-800/50 border-l border-dashed border-slate-500/70 flex items-center justify-center z-0 rounded-r-md"
                     style={{ left: roll.usedLength * pxPerMeter, width: roll.leftoverLength * pxPerMeter }}
                   >
                     <div className="flex flex-col items-center text-center px-1">
-                      <span className="text-[8px] sm:text-[9px] font-mono font-bold text-slate-300 uppercase tracking-wider">
-                        Sobra
-                      </span>
-                      <span className="text-[9px] sm:text-[10px] font-mono font-bold text-slate-200 tabular-nums">
+                      <span className="text-[10px] text-slate-400">Sobra</span>
+                      <span className="text-[10px] sm:text-xs font-medium text-slate-200 tabular-nums">
                         {formatMeters(roll.leftoverLength)} m
                       </span>
                     </div>
@@ -284,38 +290,46 @@ export default function RollNestingPreview({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-6">
+      {usedCategories.length > 1 && (
+        <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-400" aria-label="Legenda">
+          {usedCategories.map((category) => (
+            <li key={category} className="inline-flex items-center gap-1.5">
+              <span className={cn('size-3 rounded-[3px] border', CATEGORY_TONE[category].swatch)} aria-hidden />
+              {CATEGORY_TONE[category].label}
+            </li>
+          ))}
+          <li className="text-slate-500">Toque numa peça para destacá-la.</li>
+        </ul>
+      )}
+
+      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-px overflow-hidden rounded-lg border border-slate-800 bg-slate-800">
         <StatTile
           label="Rolos usados"
           value={String(rolls.length)}
           valueClass={rolls.length > 1 ? 'text-amber-300' : undefined}
         />
         <StatTile label="Comprimento usado" value={`${formatMeters(nesting.usedLength)} m`} />
-        <StatTile label="Área das peças" value={`${placedAreaM2.toFixed(2)} m²`} />
+        <StatTile label="Área das peças" value={`${formatMeters(placedAreaM2)} m²`} />
         <StatTile
           label="Material faturado"
-          value={`${billableAreaM2.toFixed(2)} m²`}
+          value={`${formatMeters(billableAreaM2)} m²`}
           hint={`+${wastePercent}%`}
-          valueClass={theme.footerAccent}
         />
-      </div>
+      </dl>
 
       {nesting.unplaced.length > 0 && (
-        <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 space-y-2">
-          <p className="text-[10px] font-mono uppercase tracking-widest text-amber-400 flex items-center gap-1.5">
-            <AlertTriangle size={12} />
-            Peças fora do plano
-          </p>
-          <ul className="space-y-2">
+        <Alert tone="warning" title="Peças fora do plano">
+          <ul className="mt-1 space-y-1.5">
             {nesting.unplaced.map((part) => (
-              <li key={part.id} className="text-xs text-amber-100/80">
-                <span className="font-medium text-amber-200 uppercase">{part.name}</span>
-                <p className="text-[10px] text-amber-200/60 mt-0.5">{part.reason}</p>
+              <li key={part.id}>
+                <span className="font-medium text-amber-100">{part.name}</span>
+                <span className="text-amber-200/80"> — {part.reason}</span>
               </li>
             ))}
           </ul>
-        </div>
+        </Alert>
       )}
+      </div>
     </section>
   );
 }
@@ -332,14 +346,12 @@ function StatTile({
   valueClass?: string;
 }) {
   return (
-    <div className="min-w-0 space-y-1">
-      <p className="text-[9px] sm:text-[10px] font-mono uppercase tracking-widest text-slate-500 truncate">
-        {label}
-      </p>
-      <p className={cn('text-sm sm:text-base font-bold tabular-nums truncate', valueClass ?? 'text-white')}>
+    <div className="min-w-0 bg-slate-950/70 px-3 py-2.5">
+      <dt className="text-xs text-slate-500 truncate">{label}</dt>
+      <dd className={cn('mt-0.5 text-sm sm:text-base font-semibold tabular-nums truncate', valueClass ?? 'text-white')}>
         {value}
-        {hint && <span className="ml-1.5 text-xs font-semibold">{hint}</span>}
-      </p>
+        {hint && <span className="ml-1.5 text-xs font-normal text-slate-500">{hint}</span>}
+      </dd>
     </div>
   );
 }

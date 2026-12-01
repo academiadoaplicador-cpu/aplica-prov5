@@ -1,12 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check, Loader2 } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Check, Save, Calculator, Info, SlidersHorizontal } from 'lucide-react';
 import { PlatformPricing } from '../../types';
 import { adminService } from '../../services/adminService';
 import { formatCurrency, cn } from '../../lib/utils';
-
-const inputClass =
-  'w-full h-11 bg-slate-950 border border-slate-800 rounded-xl px-4 text-base sm:text-sm text-white focus:ring-2 focus:ring-amber-500/50 focus:border-transparent';
-const labelClass = 'text-xs text-slate-500 mb-2 block font-mono';
+import {
+  Alert,
+  Button,
+  Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
+  inputClass,
+  labelClass,
+  hintClass,
+  SectionLabel,
+  Skeleton,
+} from '../../components/ui';
 
 /** Cenário fixo só para o admin enxergar o efeito do que está editando. */
 const SAMPLE_M2 = 18;
@@ -71,165 +80,200 @@ export default function AdminPricingPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20 text-slate-500">
-        <Loader2 size={20} className="animate-spin" />
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <Skeleton className="h-[420px] rounded-xl" />
+        <Skeleton className="h-56 rounded-xl" />
       </div>
     );
   }
 
   if (!pricing) {
     return (
-      <p className="text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl p-4">
-        {error || 'Tabela de referência indisponível'}
-      </p>
+      <Alert tone="danger" title="Tabela de referência indisponível">
+        {error || 'Não foi possível carregar os valores. Tente recarregar a página.'}
+      </Alert>
     );
   }
 
   return (
-    <div className="max-w-2xl space-y-5">
-      <p className="text-sm text-slate-400">
-        Base usada na estimativa que o cliente final vê antes de ter um aplicador. Não afeta os
-        orçamentos das oficinas — cada uma continua com os próprios parâmetros em Custos.
-      </p>
+    <div className="space-y-6">
+      <Alert tone="info">
+        Base usada na estimativa que o cliente final vê antes de ter um aplicador. Não afeta os orçamentos das
+        oficinas — cada uma continua com os próprios parâmetros em Custos.
+      </Alert>
 
-      <form
-        onSubmit={handleSave}
-        className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6 space-y-5"
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <label className={labelClass} htmlFor="hourly-rate">
-              Valor da hora (R$)
-            </label>
-            <input
-              id="hourly-rate"
-              type="number"
-              min={1}
-              step={0.01}
-              value={pricing.hourlyRate}
-              onChange={(e) => patch({ hourlyRate: Number(e.target.value) })}
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label className={labelClass} htmlFor="margin">
-              Margem (%)
-            </label>
-            <input
-              id="margin"
-              type="number"
-              min={0}
-              step={0.1}
-              value={pricing.profitMarginPercentage}
-              onChange={(e) => patch({ profitMarginPercentage: Number(e.target.value) })}
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label className={labelClass} htmlFor="tax">
-              Imposto (%)
-            </label>
-            <input
-              id="tax"
-              type="number"
-              min={0}
-              step={0.1}
-              value={pricing.taxPercentage}
-              onChange={(e) => patch({ taxPercentage: Number(e.target.value) })}
-              className={inputClass}
-            />
-          </div>
-        </div>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
+        <form onSubmit={handleSave}>
+          <Card>
+            <CardHeader icon={<SlidersHorizontal />} title="Parâmetros de referência" />
+            <CardBody className="space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <NumberField id="hourly-rate" label="Valor da hora" prefix="R$">
+                  <input
+                    id="hourly-rate"
+                    type="number"
+                    inputMode="decimal"
+                    min={1}
+                    step={0.01}
+                    value={pricing.hourlyRate}
+                    onChange={(e) => patch({ hourlyRate: Number(e.target.value) })}
+                    className={cn(inputClass, 'pl-10 tabular-nums')}
+                  />
+                </NumberField>
+                <NumberField id="margin" label="Margem" suffix="%">
+                  <input
+                    id="margin"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step={0.1}
+                    value={pricing.profitMarginPercentage}
+                    onChange={(e) => patch({ profitMarginPercentage: Number(e.target.value) })}
+                    className={cn(inputClass, 'pr-9 tabular-nums')}
+                  />
+                </NumberField>
+                <NumberField id="tax" label="Imposto" suffix="%">
+                  <input
+                    id="tax"
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    step={0.1}
+                    value={pricing.taxPercentage}
+                    onChange={(e) => patch({ taxPercentage: Number(e.target.value) })}
+                    className={cn(inputClass, 'pr-9 tabular-nums')}
+                  />
+                </NumberField>
+              </div>
 
-        <div className="pt-1">
-          <p className="text-[10px] font-mono uppercase tracking-widest text-slate-600 mb-3">
-            Largura da faixa
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className={labelClass} htmlFor="range-below">
-                Abaixo do sugerido (%)
-              </label>
-              <input
-                id="range-below"
-                type="number"
-                min={0}
-                max={90}
-                step={1}
-                value={pricing.rangeBelowPercentage}
-                onChange={(e) => patch({ rangeBelowPercentage: Number(e.target.value) })}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className={labelClass} htmlFor="range-above">
-                Acima do sugerido (%)
-              </label>
-              <input
-                id="range-above"
-                type="number"
-                min={0}
-                step={1}
-                value={pricing.rangeAbovePercentage}
-                onChange={(e) => patch({ rangeAbovePercentage: Number(e.target.value) })}
-                className={inputClass}
-              />
-            </div>
-          </div>
-          <p className="mt-2 text-[11px] text-slate-600">
-            A ponta de cima também absorve o desperdício de recorte do rolo, que só é conhecido
-            quando o aplicador escolhe o material.
-          </p>
-        </div>
+              <div className="border-t border-slate-800/80 pt-5">
+                <SectionLabel>Largura da faixa de preço</SectionLabel>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <NumberField id="range-below" label="Abaixo do sugerido" suffix="%">
+                    <input
+                      id="range-below"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={90}
+                      step={1}
+                      value={pricing.rangeBelowPercentage}
+                      onChange={(e) => patch({ rangeBelowPercentage: Number(e.target.value) })}
+                      className={cn(inputClass, 'pr-9 tabular-nums')}
+                    />
+                  </NumberField>
+                  <NumberField id="range-above" label="Acima do sugerido" suffix="%">
+                    <input
+                      id="range-above"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      step={1}
+                      value={pricing.rangeAbovePercentage}
+                      onChange={(e) => patch({ rangeAbovePercentage: Number(e.target.value) })}
+                      className={cn(inputClass, 'pr-9 tabular-nums')}
+                    />
+                  </NumberField>
+                </div>
+                <p className={hintClass}>
+                  A ponta de cima também absorve o desperdício de recorte do rolo, que só é conhecido quando o
+                  aplicador escolhe o material.
+                </p>
+              </div>
+
+              {error && <Alert tone="danger">{error}</Alert>}
+            </CardBody>
+            <CardFooter className="flex-col-reverse items-stretch sm:flex-row sm:items-center sm:justify-between gap-3">
+              <p className="text-xs text-slate-500 tabular-nums">
+                {pricing.updatedAt ? `Atualizada em ${new Date(pricing.updatedAt).toLocaleString('pt-BR')}` : ''}
+              </p>
+              <div className="flex items-center gap-3 max-sm:flex-col-reverse max-sm:items-stretch">
+                {saved && (
+                  <span className="inline-flex items-center justify-center gap-1.5 text-sm text-emerald-400" role="status">
+                    <Check size={16} />
+                    Alterações salvas
+                  </span>
+                )}
+                <Button type="submit" variant="primary" loading={saving} icon={<Save />}>
+                  {saving ? 'Salvando…' : 'Salvar tabela'}
+                </Button>
+              </div>
+            </CardFooter>
+          </Card>
+        </form>
 
         {preview && (
-          <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
-            <p className="text-[10px] font-mono uppercase tracking-widest text-amber-400">
-              Exemplo · {SAMPLE_M2} m², {SAMPLE_HOURS} h, material a{' '}
-              {formatCurrency(SAMPLE_PRICE_PER_M2)}/m²
-            </p>
-            <p className="mt-2 text-xl font-bold text-white tracking-tight">
-              {formatCurrency(preview.min)}
-              <span className="mx-2 text-slate-600 font-normal text-base">a</span>
-              {formatCurrency(preview.max)}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              sugerido {formatCurrency(preview.suggested)}
-            </p>
-          </div>
+          <Card className="lg:sticky lg:top-6">
+            <CardHeader icon={<Calculator />} title="Prévia da estimativa" />
+            <CardBody className="space-y-4">
+              <div>
+                <p className="text-sm text-slate-400">Faixa exibida ao cliente</p>
+                <p className="mt-1 text-2xl font-semibold tracking-tight text-white tabular-nums">
+                  {formatCurrency(preview.min)}
+                  <span className="mx-2 text-base font-normal text-slate-500">a</span>
+                  {formatCurrency(preview.max)}
+                </p>
+              </div>
+              <dl className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-sm">
+                <PreviewRow label="Valor sugerido">
+                  <span className="font-medium text-white">{formatCurrency(preview.suggested)}</span>
+                </PreviewRow>
+                <PreviewRow label="Área">{SAMPLE_M2} m²</PreviewRow>
+                <PreviewRow label="Mão de obra">{SAMPLE_HOURS} h</PreviewRow>
+                <PreviewRow label="Material">{formatCurrency(SAMPLE_PRICE_PER_M2)}/m²</PreviewRow>
+              </dl>
+              <p className="flex gap-2 text-xs text-slate-500 leading-relaxed">
+                <Info size={14} className="mt-0.5 shrink-0" />
+                Cenário fixo de exemplo, só para visualizar o efeito dos parâmetros.
+              </p>
+            </CardBody>
+          </Card>
         )}
+      </div>
+    </div>
+  );
+}
 
-        {error && (
-          <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">
-            {error}
-          </p>
+function NumberField({
+  id,
+  label,
+  prefix,
+  suffix,
+  children,
+}: {
+  id: string;
+  label: string;
+  prefix?: string;
+  suffix?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="min-w-0">
+      <label className={labelClass} htmlFor={id}>
+        {label}
+      </label>
+      <div className="relative">
+        {prefix && (
+          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">
+            {prefix}
+          </span>
         )}
+        {children}
+        {suffix && (
+          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">
+            {suffix}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
 
-        <div className="flex items-center gap-3">
-          <button
-            type="submit"
-            disabled={saving}
-            className={cn(
-              'h-11 px-6 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50',
-              'text-white text-sm font-bold transition-colors flex items-center gap-2',
-            )}
-          >
-            {saving && <Loader2 size={16} className="animate-spin" />}
-            {saving ? 'Salvando...' : 'Salvar tabela'}
-          </button>
-          {saved && (
-            <span className="flex items-center gap-1.5 text-sm text-emerald-400">
-              <Check size={16} />
-              Salvo
-            </span>
-          )}
-          {pricing.updatedAt && (
-            <span className="ml-auto text-[11px] text-slate-600 font-mono">
-              atualizada em {new Date(pricing.updatedAt).toLocaleString('pt-BR')}
-            </span>
-          )}
-        </div>
-      </form>
+function PreviewRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <dt className="text-slate-400">{label}</dt>
+      <dd className="text-slate-200 tabular-nums">{children}</dd>
     </div>
   );
 }

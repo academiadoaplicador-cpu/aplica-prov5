@@ -27,21 +27,24 @@ export default function CollapsibleSection({
   return (
     <section
       className={cn(
-        'bg-slate-900/50 border border-slate-800 rounded-3xl overflow-hidden',
+        'rounded-xl border border-slate-800 bg-slate-900/50 shadow-(--shadow-card) overflow-hidden',
         className,
       )}
     >
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="w-full flex items-center gap-3 p-6 text-left hover:bg-slate-900/80 transition-colors"
+        aria-expanded={open}
+        className="w-full flex items-center gap-3 px-5 py-4 min-h-14 text-left transition-colors hover:bg-slate-800/30 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500"
       >
-        {icon && <span className="shrink-0">{icon}</span>}
+        {icon && (
+          <span className="grid place-items-center size-8 shrink-0 rounded-lg bg-slate-800/80 text-slate-300 [&_svg]:size-4">
+            {icon}
+          </span>
+        )}
         <div className="flex-1 min-w-0">
-          <h3 className="text-xs font-mono uppercase tracking-[0.3em] text-slate-500">{title}</h3>
-          {badge && (
-            <p className="text-[10px] text-slate-600 font-mono mt-1 truncate">{badge}</p>
-          )}
+          <h3 className="text-[15px] font-semibold text-white leading-6">{title}</h3>
+          {badge && <p className="text-sm text-slate-400 mt-0.5 truncate">{badge}</p>}
         </div>
         {actions && (
           <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -49,7 +52,7 @@ export default function CollapsibleSection({
           </div>
         )}
         <ChevronDown
-          size={20}
+          size={18}
           className={cn('text-slate-500 shrink-0 transition-transform', open && 'rotate-180')}
         />
       </button>
@@ -63,7 +66,7 @@ export default function CollapsibleSection({
             transition={{ duration: 0.2 }}
             className="overflow-hidden"
           >
-            <div className="px-6 pb-6 pt-2 border-t border-slate-800/80 space-y-5">{children}</div>
+            <div className="px-5 pb-5 pt-4 border-t border-slate-800/80 space-y-5">{children}</div>
           </motion.div>
         )}
       </AnimatePresence>

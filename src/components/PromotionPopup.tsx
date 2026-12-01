@@ -1,4 +1,6 @@
-import { X } from 'lucide-react';
+import { ArrowUpRight, Megaphone, X } from 'lucide-react';
+import { cn } from '../lib/utils';
+import { buttonClass, dialogPanelClass, overlayClass } from './ui';
 import { Promotion } from '../types';
 
 const STORAGE_KEY_PREFIX = 'aplica_pro_promotion_shown';
@@ -40,50 +42,64 @@ interface PromotionPopupProps {
 export default function PromotionPopup({ promotion, onClose }: PromotionPopupProps) {
   return (
     <div className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <button
-        type="button"
-        aria-label="Fechar"
-        className="absolute inset-0 bg-slate-950/75 backdrop-blur-sm"
-        onClick={onClose}
-      />
+      <button type="button" aria-label="Fechar" className={cn(overlayClass, 'absolute z-auto')} onClick={onClose} />
 
-      <div className="relative w-full sm:max-w-lg bg-slate-900 border border-slate-800 rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[min(90dvh,640px)] flex flex-col">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="promotion-popup-title"
+        className={cn(dialogPanelClass, 'sm:max-w-lg overflow-hidden max-h-[min(90dvh,640px)] flex flex-col')}
+      >
         <button
           type="button"
           aria-label="Fechar"
           onClick={onClose}
-          className="absolute top-3 right-3 z-10 p-2 rounded-full bg-slate-950/60 text-white hover:bg-slate-950/80 transition-colors"
+          className="absolute top-3 right-3 z-10 grid place-items-center size-10 sm:size-9 rounded-lg bg-slate-950/70 text-white backdrop-blur-sm ring-1 ring-white/10 hover:bg-slate-950/90 transition-colors"
         >
-          <X size={16} />
+          <X size={18} />
         </button>
 
         <img
           src={promotion.bannerDesktopUrl}
           alt={promotion.title}
-          className="hidden md:block w-full h-56 object-cover shrink-0"
+          className="hidden md:block w-full h-56 object-cover shrink-0 bg-slate-800"
         />
         <img
           src={promotion.bannerMobileUrl}
           alt={promotion.title}
-          className="md:hidden w-full h-64 object-cover shrink-0"
+          className="md:hidden w-full h-64 object-cover shrink-0 bg-slate-800"
         />
 
-        <div className="p-5 space-y-3 overflow-y-auto min-h-0">
-          <h3 className="text-lg font-bold text-white">{promotion.title}</h3>
-          {promotion.description && (
-            <p className="text-sm text-slate-400">{promotion.description}</p>
-          )}
-          {promotion.ctaLabel && promotion.ctaUrl && (
-            <a
-              href={promotion.ctaUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={onClose}
-              className="inline-flex items-center justify-center w-full px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold transition-colors"
-            >
-              {promotion.ctaLabel}
-            </a>
-          )}
+        <div className="p-5 space-y-4 overflow-y-auto min-h-0 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          <div className="space-y-1.5">
+            <p className="flex items-center gap-1.5 text-xs font-medium text-brand-400">
+              <Megaphone size={14} />
+              Promoção
+            </p>
+            <h3 id="promotion-popup-title" className="text-lg font-semibold text-white leading-snug">
+              {promotion.title}
+            </h3>
+            {promotion.description && (
+              <p className="text-sm text-slate-400 leading-relaxed">{promotion.description}</p>
+            )}
+          </div>
+          <div className="flex flex-col-reverse sm:flex-row gap-2">
+            <button type="button" onClick={onClose} className={buttonClass('secondary', 'lg', 'sm:flex-1')}>
+              Agora não
+            </button>
+            {promotion.ctaLabel && promotion.ctaUrl && (
+              <a
+                href={promotion.ctaUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={onClose}
+                className={buttonClass('primary', 'lg', 'sm:flex-1')}
+              >
+                {promotion.ctaLabel}
+                <ArrowUpRight />
+              </a>
+            )}
+          </div>
         </div>
       </div>
     </div>

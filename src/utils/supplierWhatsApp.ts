@@ -1,4 +1,4 @@
-import { digitsOnly } from './phone';
+import { buildWhatsAppUrl, digitsOnly } from './phone';
 
 export interface BudgetSupplierMessageContext {
   customerName: string;
@@ -10,7 +10,10 @@ export interface BudgetSupplierMessageContext {
   budgetType?: 'Automotivo' | 'Decorativo';
 }
 
+/** Número com "+" (internacional) vai como está; sem DDI é tratado como brasileiro. */
 export function buildSupplierWhatsAppUrl(whatsapp: string, message: string): string {
+  const url = buildWhatsAppUrl(whatsapp, message);
+  if (url) return url;
   const digits = digitsOnly(whatsapp);
   const withCountry = digits.startsWith('55') ? digits : `55${digits}`;
   return `https://wa.me/${withCountry}?text=${encodeURIComponent(message)}`;

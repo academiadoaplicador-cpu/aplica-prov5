@@ -1,17 +1,14 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
-import { 
-  Plus, 
+import { useState, useMemo, useEffect, useRef, useCallback, type ChangeEvent, type ReactNode } from 'react';
+import {
+  Plus,
+  Minus,
   Trash2,
   Copy,
   Package,
-  LayoutDashboard,
-  Maximize,
-  ChevronDown,
   Info,
-  Zap,
   Refrigerator,
-  Layout,
-  AlertTriangle,
+  Armchair,
+  BrickWall,
   Pencil,
 } from 'lucide-react';
 import { databaseService } from '../services/databaseService';
@@ -23,22 +20,31 @@ import { hasPaymentTerms, normalizePaymentTerms } from '../constants/paymentMeth
 import { formatCurrency, generateId, cn } from '../lib/utils';
 import { motion } from 'motion/react';
 import { pdfService } from '../services/pdfService';
-import PageHeader from './settings/PageHeader';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  Field,
+  Input,
+  PageHeader,
+  SectionLabel,
+  Select,
+  Textarea,
+  inputClass,
+  labelClass,
+} from './ui';
 import BudgetSavePdfActions from './BudgetSavePdfActions';
 import BudgetFlowStepper, { type BudgetFlowStep } from './BudgetFlowStepper';
 import BudgetWizardNavBar from './BudgetWizardNavBar';
 import { useBudgetWizard } from '../hooks/useBudgetWizard';
 import { useMobileBottomExtras } from '../contexts/MobileBottomExtrasContext';
-import BudgetMobileStepHeader from './budget-mobile/BudgetMobileStepHeader';
 import BudgetCollapsibleMaterialPanel from './budget-mobile/BudgetCollapsibleMaterialPanel';
 import BudgetMobileTotalHero from './budget-mobile/BudgetMobileTotalHero';
-import {
-  mobileStepPanelClass,
-  mobileFieldLabel,
-  mobileFieldInput,
-  mobileSelectInput,
-} from './budget-mobile/budgetMobileStyles';
-import MaterialCascadeSelect from './MaterialCascadeSelect';
+import { mobileStepPanelClass } from './budget-mobile/budgetMobileStyles';
+import MaterialCascadeSelect, { MaterialPricePerM2Field } from './MaterialCascadeSelect';
 import MaterialRollDimensionSelect from './MaterialRollDimensionSelect';
 import RollNestingPreview from './RollNestingPreview';
 import BudgetCuttingPlan from './BudgetCuttingPlan';
@@ -54,6 +60,9 @@ import { getMaterialRollDimensions } from '../utils/materialRoll';
 import { computeRollMaterialUsage, ROLL_WASTE_FACTOR } from '../utils/rollNesting';
 import type { NestingPartInput } from '../utils/rollNesting';
 import BudgetNotice from './budget-mobile/BudgetNotice';
+import { ServicePriceField, SupplyModeSelect } from './budget-mobile/BudgetSupplyMode';
+import BudgetStepNav from './BudgetStepNav';
+import BudgetSideSummary from './BudgetSideSummary';
 import { useBudgetNotice } from '../hooks/useBudgetNotice';
 import { useBudgetDraftPersistence } from '../hooks/useBudgetDraftPersistence';
 
@@ -90,7 +99,8 @@ function isValidDecimalDraft(value: string): boolean {
 }
 
 function formatDimensionForDisplay(value: number): string {
-  return value === 0 ? '' : String(value);
+  // Exibe com vírgula decimal; a digitação aceita vírgula ou ponto (normalizeDecimalInput).
+  return value === 0 ? '' : String(value).replace('.', ',');
 }
 
 function parseDimensionDraft(raw: string): number {
@@ -131,6 +141,10 @@ export default function DecorativeCalculator() {
   const [selectedMaterialId, setSelectedMaterialId] = useState(
     restoredDraft.current?.selectedMaterialId ?? '',
   );
+  /** false = orçamento só de serviço: sem material, cobra a mão de obra. */
+  const [includeMaterial, setIncludeMaterial] = useState(
+    restoredDraft.current?.includeMaterial ?? true,
+  );
   const [customPricePerM2, setCustomPricePerM2] = useState<number | null>(
     restoredDraft.current?.customPricePerM2 ?? null,
   );
@@ -144,9 +158,6 @@ export default function DecorativeCalculator() {
   );
   const [selectedRollLength, setSelectedRollLength] = useState<number | null>(
     restoredDraft.current?.selectedRollLength ?? null,
-  );
-  const [materialExpanded, setMaterialExpanded] = useState(
-    !restoredDraft.current?.selectedMaterialId,
   );
   const [lineItems, setLineItems] = useState<BudgetLineItem[]>(
     restoredDraft.current?.lineItems ?? [],
@@ -167,16 +178,22 @@ export default function DecorativeCalculator() {
     fixedCosts: 1500,
   });
 
+  const [materialsLoading, setMaterialsLoading] = useState(true);
+  const [materialsLoadError, setMaterialsLoadError] = useState(false);
+
   useEffect(() => {
     Promise.all([
       databaseService.getAppliances(),
       databaseService.getMaterials(),
       databaseService.getFinancialSettings(),
-    ]).then(([a, m, s]) => {
-      setAppliances(a);
-      setMaterials(m);
-      setSettings(s);
-    });
+    ])
+      .then(([a, m, s]) => {
+        setAppliances(a);
+        setMaterials(m);
+        setSettings(s);
+      })
+      .catch(() => setMaterialsLoadError(true))
+      .finally(() => setMaterialsLoading(false));
   }, []);
 
   useEffect(() => {
@@ -269,9 +286,11 @@ export default function DecorativeCalculator() {
     }
     const piecesError = validatePieces(effectiveItems);
     if (piecesError) return piecesError;
-    if (!selectedMaterialId) return 'Selecione o material antes de salvar ou gerar o PDF.';
+    if (includeMaterial && !selectedMaterialId) {
+      return 'Selecione o material ou marque "Só serviço" antes de salvar ou gerar o PDF.';
+    }
     return null;
-  }, [subType, selectedApplianceId, effectiveItems, validatePieces, selectedMaterialId]);
+  }, [subType, selectedApplianceId, effectiveItems, validatePieces, includeMaterial, selectedMaterialId]);
 
   const editorEmpty =
     !selectedMaterialId &&
@@ -300,7 +319,9 @@ export default function DecorativeCalculator() {
         case 1:
           return validatePieces(effectiveItems);
         case 2:
-          if (!selectedMaterialId) return 'Selecione o material para continuar.';
+          if (includeMaterial && !selectedMaterialId) {
+            return 'Selecione o material ou marque "Só serviço" para continuar.';
+          }
           return null;
         default:
           return getExportValidationMessage();
@@ -312,6 +333,7 @@ export default function DecorativeCalculator() {
       selectedApplianceId,
       effectiveItems,
       validatePieces,
+      includeMaterial,
       selectedMaterialId,
       getExportValidationMessage,
       lineItems.length,
@@ -352,7 +374,7 @@ export default function DecorativeCalculator() {
   const getDimensionDisplay = useCallback(
     (itemId: string, field: DimensionField, value: number) => {
       const draft = dimensionDrafts[itemId]?.[field];
-      if (draft !== undefined) return draft;
+      if (draft !== undefined) return draft.replace('.', ',');
       return formatDimensionForDisplay(value);
     },
     [dimensionDrafts],
@@ -407,13 +429,19 @@ export default function DecorativeCalculator() {
     [updateItem],
   );
 
-  useEffect(() => {
-    if (!selectedMaterialId) setMaterialExpanded(true);
-  }, [selectedMaterialId]);
-
   const selectedMaterial = materials.find(m => m.id === selectedMaterialId);
   const selectedAppliance = appliances.find((a) => a.id === selectedApplianceId);
   const isRecommended = selectedMaterial?.recommendedFor.includes(subType);
+  /** Material que entra no cálculo: nenhum quando o orçamento é só de serviço. */
+  const activeMaterialId = includeMaterial ? selectedMaterialId : '';
+  const activeMaterial = includeMaterial ? selectedMaterial : undefined;
+
+  const handleSupplyModeChange = (next: boolean) => {
+    if (next === includeMaterial) return;
+    setIncludeMaterial(next);
+    // O valor ajustado valia para o outro modo (com/sem material).
+    setCustomTotalPrice(null);
+  };
 
   useEffect(() => {
     if (isRestoringDraftRef.current) return;
@@ -429,11 +457,11 @@ export default function DecorativeCalculator() {
 
   const rollDimensions = useMemo(
     () =>
-      getMaterialRollDimensions(selectedMaterial, {
+      getMaterialRollDimensions(activeMaterial, {
         width: selectedRollWidth ?? undefined,
         length: selectedRollLength ?? undefined,
       }),
-    [selectedMaterial, selectedRollWidth, selectedRollLength],
+    [activeMaterial, selectedRollWidth, selectedRollLength],
   );
 
   const nestingParts = useMemo(
@@ -453,8 +481,8 @@ export default function DecorativeCalculator() {
       return acc + baseTime * multiplier;
     }, 0);
 
-    const material = materials.find(m => m.id === selectedMaterialId);
-    const pricePerM2 = customPricePerM2 ?? (material?.pricePerM2 || 0);
+    const material = materials.find(m => m.id === activeMaterialId);
+    const pricePerM2 = material ? customPricePerM2 ?? (material.pricePerM2 || 0) : 0;
 
     let usedLength = 0;
     let rollAreaM2 = 0;
@@ -500,7 +528,7 @@ export default function DecorativeCalculator() {
     effectiveItems,
     nestingParts,
     rollDimensions,
-    selectedMaterialId,
+    activeMaterialId,
     customPricePerM2,
     customTotalPrice,
     materials,
@@ -526,8 +554,8 @@ export default function DecorativeCalculator() {
         width: item.width,
         height: item.height,
       })),
-      materialId: selectedMaterialId,
-      customPricePerM2: customPricePerM2 || undefined,
+      materialId: activeMaterialId,
+      customPricePerM2: (activeMaterialId && customPricePerM2) || undefined,
       rollsNeeded: totals.rollsNeeded > 1 ? totals.rollsNeeded : undefined,
       totalHours: totals.hours,
       totalMaterialMeters: totals.usedLength,
@@ -543,6 +571,7 @@ export default function DecorativeCalculator() {
         syncedApplianceId: syncedApplianceIdRef.current,
         items: effectiveItems,
         selectedMaterialId,
+        includeMaterial,
         customPricePerM2,
         customTotalPrice,
         selectedRollWidth,
@@ -558,6 +587,8 @@ export default function DecorativeCalculator() {
     effectiveItems,
     subType,
     selectedMaterialId,
+    activeMaterialId,
+    includeMaterial,
     customPricePerM2,
     customTotalPrice,
     selectedRollWidth,
@@ -633,6 +664,7 @@ export default function DecorativeCalculator() {
           quantity: itemQuantity(item),
         })),
         selectedMaterialId,
+        includeMaterial,
         customPricePerM2,
         customTotalPrice,
         selectedRollWidth,
@@ -647,6 +679,7 @@ export default function DecorativeCalculator() {
       selectedApplianceId,
       effectiveItems,
       selectedMaterialId,
+      includeMaterial,
       customPricePerM2,
       customTotalPrice,
       selectedRollWidth,
@@ -710,6 +743,7 @@ export default function DecorativeCalculator() {
     setDimensionDrafts({});
     setItems(editor.items?.length ? editor.items : defaultItemsFor(restoredSubType));
     setSelectedMaterialId(editor.selectedMaterialId ?? '');
+    setIncludeMaterial(editor.includeMaterial ?? true);
     setCustomPricePerM2(editor.customPricePerM2 ?? null);
     setCustomTotalPrice(editor.customTotalPrice ?? null);
     setSelectedRollWidth(editor.selectedRollWidth ?? null);
@@ -736,28 +770,21 @@ export default function DecorativeCalculator() {
     return [
       {
         id: 'cliente',
-        label:
-          subType === 'Eletrodomésticos'
-            ? 'Informe o cliente e escolha o eletrodoméstico'
-            : 'Informe o cliente e a categoria do projeto',
         shortLabel: 'Cliente',
         complete: clientReady,
       },
       {
         id: 'pecas',
-        label: 'Confira ou ajuste as medidas das peças',
         shortLabel: 'Peças',
         complete: piecesReady,
       },
       {
         id: 'material',
-        label: 'Selecione o material e o rolo',
         shortLabel: 'Material',
-        complete: Boolean(selectedMaterialId) || onlySavedItems,
+        complete: !includeMaterial || Boolean(selectedMaterialId) || onlySavedItems,
       },
       {
         id: 'resumo',
-        label: 'Revise valores e salve o orçamento',
         shortLabel: 'Revisar',
         complete: canExportBudget,
       },
@@ -767,6 +794,7 @@ export default function DecorativeCalculator() {
     subType,
     selectedApplianceId,
     effectiveItems,
+    includeMaterial,
     selectedMaterialId,
     canExportBudget,
     lineItems.length,
@@ -779,8 +807,6 @@ export default function DecorativeCalculator() {
     () => ({ mode: 'decorative' as const, subType }),
     [subType],
   );
-
-  const isMaterialStepActive = wizard.activeStep === 2;
 
   const blurActiveField = () => {
     if (document.activeElement instanceof HTMLElement) {
@@ -796,7 +822,7 @@ export default function DecorativeCalculator() {
       return;
     }
     wizard.goNext();
-  }, [getStepValidationMessage, wizard, showNotice]);
+  }, [getStepValidationMessage, wizard.activeStep, wizard.goNext, showNotice]);
 
   const tryGoToStep = useCallback(
     (index: number) => {
@@ -818,7 +844,7 @@ export default function DecorativeCalculator() {
       }
       wizard.goToStep(index);
     },
-    [getStepValidationMessage, wizard, showNotice],
+    [getStepValidationMessage, wizard.activeStep, wizard.goToStep, showNotice],
   );
 
   useBudgetDraftPersistence(
@@ -832,6 +858,7 @@ export default function DecorativeCalculator() {
       syncedApplianceId: syncedApplianceIdRef.current,
       items,
       selectedMaterialId,
+      includeMaterial,
       customPricePerM2,
       customTotalPrice,
       selectedRollWidth,
@@ -864,7 +891,7 @@ export default function DecorativeCalculator() {
         canGoNext={wizard.activeStep < flowSteps.length - 1}
         onBack={wizard.goBack}
         onNext={tryGoNext}
-        accent="emerald"
+        accent="indigo"
       />
     ),
     [
@@ -880,14 +907,37 @@ export default function DecorativeCalculator() {
 
   useMobileBottomExtras(wizardNavBar);
 
+  const completeItemsCount = allLineItems.length;
+
+  const currentValueLabel =
+    lineItems.length > 0 ? 'Valor deste item' : includeMaterial ? 'Total sugerido' : 'Valor do serviço';
+
+  const filledPieces = effectiveItems.filter((item) => item.width > 0 && item.height > 0);
+  const sideSummaryRows = [
+    { label: 'Cliente', value: customerName.trim() || '—' },
+    {
+      label: 'Projeto',
+      value: selectedAppliance ? `${selectedAppliance.make} ${selectedAppliance.model}` : subType,
+    },
+    {
+      label: 'Peças',
+      value:
+        filledPieces.length > 0
+          ? `${filledPieces.reduce((acc, item) => acc + itemQuantity(item), 0)} · ${formatNumber(totals.m2, 2)} m²`
+          : '—',
+    },
+    {
+      label: 'Material',
+      value: !includeMaterial ? 'Só serviço' : selectedMaterial ? selectedMaterial.name : '—',
+    },
+    { label: 'Mão de obra', value: totals.hours > 0 ? `${formatNumber(totals.hours, 1)} h` : '—' },
+  ];
+
   return (
-    <div className="space-y-4 lg:space-y-8 w-full pb-4 lg:pb-20">
-      <BudgetNotice notice={notice} onDismiss={clearNotice} accent="emerald" />
+    <div className="w-full space-y-6">
+      <BudgetNotice notice={notice} onDismiss={clearNotice} accent="indigo" />
       <div className="hidden lg:block">
-        <PageHeader
-          title="Decorativo"
-          description="Orçamentos para móveis, eletrodomésticos e paredes"
-        />
+        <PageHeader title="Decorativo" />
       </div>
 
       <BudgetFlowStepper
@@ -895,573 +945,555 @@ export default function DecorativeCalculator() {
         activeStep={wizard.activeStep}
         onStepChange={tryGoToStep}
         canGoToStep={wizard.canGoToStep}
-        accent="emerald"
+        accent="indigo"
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-8 lg:items-start">
-        <div
-          className={cn(
-            'space-y-6 lg:col-span-2',
-            wizard.activeStep === 2 ? 'order-2 lg:order-none' : 'order-1',
-          )}
-        >
-          <section
-            className={cn(mobileStepPanelClass('emerald', wizard.stepPanelClass(0)), 'space-y-6')}
-          >
-            <BudgetMobileStepHeader
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-start">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
+          {/* Etapa 1 — cliente e projeto */}
+          <Card className={wizard.stepPanelClass(0)}>
+            <StepCardHeader
               step={1}
               title="Cliente e projeto"
-              description="Identifique o cliente e o tipo de aplicação."
-              accent="emerald"
             />
-             <div className="grid grid-cols-1 md:grid-cols-2 gap-5 lg:gap-6">
-              <div className="space-y-2">
-                <label className={mobileFieldLabel}>Nome do Cliente</label>
-                <input 
-                  type="text" 
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="Ex: João da Silva"
-                  className={cn(mobileFieldInput, 'focus:ring-emerald-500')}
-                />
-              </div>
-              <div className="space-y-2">
-                <label className={mobileFieldLabel}>Categoria</label>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-2">
-                  {(['Eletrodomésticos', 'Móveis', 'Parede'] as SubType[]).map(cat => (
-                    <button
-                      key={cat}
-                      onClick={() => {
-                        if (cat === subType) return;
-                        setSubType(cat);
-                        setSelectedApplianceId('');
-                        setSelectedApplianceMake('');
-                        setSelectedApplianceType('');
-                        syncedApplianceIdRef.current = null;
-                        setDimensionDrafts({});
-                        if (cat === 'Parede') {
-                          setItems([
-                            {
-                              id: generateId(),
-                              name: 'Parede 1',
-                              width: 0,
-                              height: 0,
-                              complexity: 1,
-                            },
-                          ]);
-                        } else if (cat === 'Móveis') {
-                          setItems([
-                            {
-                              id: generateId(),
-                              name: 'Peça Principal',
-                              width: 0,
-                              height: 0,
-                              complexity: 1,
-                            },
-                          ]);
-                        } else {
-                          setItems([
-                            {
-                              id: generateId(),
-                              name: 'Peça Principal',
-                              width: 0,
-                              height: 0,
-                              complexity: 1,
-                            },
-                          ]);
-                        }
-                      }}
-                      className={cn(
-                        "w-full min-h-[4rem] sm:min-h-0 sm:p-3 p-3.5 rounded-2xl border text-[10px] font-bold uppercase transition-all active:scale-[0.98]",
-                        subType === cat
-                          ? "bg-emerald-600/15 border-emerald-500/60 text-emerald-300 ring-1 ring-emerald-500/20 shadow-lg shadow-emerald-950/20"
-                          : "bg-slate-950/80 border-slate-800 text-slate-500"
-                      )}
-                    >
-                      {cat === 'Eletrodomésticos' && <Refrigerator size={14} className="mx-auto mb-1" />}
-                      {cat === 'Móveis' && <Layout size={14} className="mx-auto mb-1" />}
-                      {cat === 'Parede' && <Maximize size={14} className="mx-auto mb-1" />}
-                      {cat === 'Eletrodomésticos' ? 'Eletros' : cat}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div className="space-y-2 md:col-span-2">
-                <label className={mobileFieldLabel}>Descrição / Observações (opcional)</label>
-                <textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Detalhes do serviço, condições combinadas, observações para o cliente..."
-                  rows={6}
-                  className={cn(mobileFieldInput, 'h-auto py-2.5 resize-y focus:ring-emerald-500')}
-                />
-              </div>
-            </div>
+            <CardBody className="space-y-5 p-4 sm:p-5">
+              <div className="grid grid-cols-1 gap-5">
+                <Field label="Nome do cliente" htmlFor="deco-customer">
+                  <Input
+                    id="deco-customer"
+                    type="text"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Ex.: João da Silva"
+                    autoComplete="off"
+                  />
+                </Field>
 
-            {subType === 'Eletrodomésticos' && (
-              <div className="space-y-4 pt-4 border-t border-slate-800">
-                <label className="text-[10px] font-mono text-slate-500 uppercase tracking-widest ml-1 block">
-                  Eletrodoméstico (catálogo)
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="relative">
-                    <select 
-                      value={selectedApplianceMake}
-                      onChange={(e) => {
-                        setSelectedApplianceMake(e.target.value);
-                        setSelectedApplianceType('');
-                        setSelectedApplianceId('');
-                      }}
-                      className="w-full h-10 bg-slate-950 border border-slate-800 rounded-xl px-3 text-base sm:text-xs text-white focus:ring-2 focus:ring-indigo-500 appearance-none transition-all font-sans"
-                    >
-                      <option value="">Marca...</option>
-                      {applianceMakes.map(m => <option key={m} value={m}>{m}</option>)}
-                    </select>
-                    <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none" />
-                  </div>
-                  <div className="relative">
-                    <select 
-                      value={selectedApplianceType}
-                      disabled={!selectedApplianceMake}
-                      onChange={(e) => {
-                        setSelectedApplianceType(e.target.value);
-                        setSelectedApplianceId('');
-                      }}
-                      className="w-full h-10 bg-slate-950 border border-slate-800 rounded-xl px-3 text-base sm:text-xs text-white focus:ring-2 focus:ring-indigo-500 appearance-none transition-all font-sans disabled:opacity-30"
-                    >
-                      <option value="">Tipo...</option>
-                      {applianceTypes.map(t => <option key={t} value={t}>{t}</option>)}
-                    </select>
-                    <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none" />
-                  </div>
-                  <div className="relative">
-                    <select 
-                      value={selectedApplianceId}
-                      disabled={!selectedApplianceType}
-                      onChange={(e) => setSelectedApplianceId(e.target.value)}
-                      className="w-full h-10 bg-slate-950 border border-slate-800 rounded-xl px-3 text-base sm:text-xs text-white focus:ring-2 focus:ring-indigo-500 appearance-none transition-all font-sans disabled:opacity-30"
-                    >
-                      <option value="">Modelo...</option>
-                      {applianceModels.map(app => (
-                        <option key={app.id} value={app.id}>{app.model}</option>
-                      ))}
-                    </select>
-                    <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none" />
+                <div className="min-w-0">
+                  <p className={labelClass} id="deco-category-label">
+                    Categoria
+                  </p>
+                  <div
+                    role="radiogroup"
+                    aria-labelledby="deco-category-label"
+                    className="grid grid-cols-3 gap-2"
+                  >
+                    {(['Eletrodomésticos', 'Móveis', 'Parede'] as SubType[]).map((cat) => {
+                      const active = subType === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => {
+                            if (cat === subType) return;
+                            setSubType(cat);
+                            setSelectedApplianceId('');
+                            setSelectedApplianceMake('');
+                            setSelectedApplianceType('');
+                            syncedApplianceIdRef.current = null;
+                            setDimensionDrafts({});
+                            if (cat === 'Parede') {
+                              setItems([
+                                {
+                                  id: generateId(),
+                                  name: 'Parede 1',
+                                  width: 0,
+                                  height: 0,
+                                  complexity: 1,
+                                },
+                              ]);
+                            } else if (cat === 'Móveis') {
+                              setItems([
+                                {
+                                  id: generateId(),
+                                  name: 'Peça Principal',
+                                  width: 0,
+                                  height: 0,
+                                  complexity: 1,
+                                },
+                              ]);
+                            } else {
+                              setItems([
+                                {
+                                  id: generateId(),
+                                  name: 'Peça Principal',
+                                  width: 0,
+                                  height: 0,
+                                  complexity: 1,
+                                },
+                              ]);
+                            }
+                          }}
+                          className={cn(
+                            'flex h-11 min-w-0 items-center justify-center gap-2 rounded-lg border px-2 text-sm font-medium transition-colors',
+                            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500',
+                            '[&_svg]:size-4',
+                            active
+                              ? 'border-brand-500/60 bg-brand-500/10 text-white ring-1 ring-inset ring-brand-500/30 [&_svg]:text-brand-400'
+                              : 'border-slate-700/80 bg-slate-950/60 text-slate-300 hover:border-slate-600 hover:text-white [&_svg]:text-slate-500',
+                          )}
+                        >
+                          {cat === 'Eletrodomésticos' && <Refrigerator />}
+                          {cat === 'Móveis' && <Armchair />}
+                          {cat === 'Parede' && <BrickWall />}
+                          {cat === 'Eletrodomésticos' ? (
+                            <>
+                              <span className="sm:hidden">Eletros</span>
+                              <span className="hidden sm:inline">Eletrodomésticos</span>
+                            </>
+                          ) : (
+                            cat
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
-                {selectedAppliance && (
-                  <div className="p-4 bg-slate-950 border border-slate-800 rounded-xl flex flex-wrap gap-4 text-xs">
-                    <div>
-                      <span className="text-slate-500 uppercase text-[9px] font-mono block mb-1">Dimensões</span>
-                      <span className="font-mono text-white">
-                        {selectedAppliance.width.toFixed(2)} × {selectedAppliance.height.toFixed(2)} × {selectedAppliance.depth.toFixed(2)} m
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 uppercase text-[9px] font-mono block mb-1">Largura</span>
-                      <span className="font-mono text-emerald-400">{selectedAppliance.width.toFixed(2)} m</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 uppercase text-[9px] font-mono block mb-1">Altura</span>
-                      <span className="font-mono text-emerald-400">{selectedAppliance.height.toFixed(2)} m</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 uppercase text-[9px] font-mono block mb-1">Profundidade</span>
-                      <span className="font-mono text-emerald-400">{selectedAppliance.depth.toFixed(2)} m</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
 
-          <section
-            className={cn(mobileStepPanelClass('emerald', wizard.stepPanelClass(1)))}
-          >
-            <BudgetMobileStepHeader
+                <Field
+                  label="Descrição e observações"
+                  htmlFor="deco-description"
+                  hint="Opcional. Aparece no PDF enviado ao cliente."
+                >
+                  <Textarea
+                    id="deco-description"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Detalhes do serviço, condições combinadas, observações para o cliente…"
+                    rows={3}
+                  />
+                </Field>
+              </div>
+
+              {subType === 'Eletrodomésticos' && (
+                <div className="border-t border-slate-800/80 pt-5">
+                  <SectionLabel>Eletrodoméstico do catálogo</SectionLabel>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <Field label="Marca" htmlFor="deco-appliance-make">
+                      <Select
+                        id="deco-appliance-make"
+                        value={selectedApplianceMake}
+                        onChange={(e) => {
+                          setSelectedApplianceMake(e.target.value);
+                          setSelectedApplianceType('');
+                          setSelectedApplianceId('');
+                        }}
+                      >
+                        <option value="">Selecione a marca…</option>
+                        {applianceMakes.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field label="Tipo" htmlFor="deco-appliance-type">
+                      <Select
+                        id="deco-appliance-type"
+                        value={selectedApplianceType}
+                        disabled={!selectedApplianceMake}
+                        onChange={(e) => {
+                          setSelectedApplianceType(e.target.value);
+                          setSelectedApplianceId('');
+                        }}
+                      >
+                        <option value="">Selecione o tipo…</option>
+                        {applianceTypes.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                    <Field label="Modelo" htmlFor="deco-appliance-model">
+                      <Select
+                        id="deco-appliance-model"
+                        value={selectedApplianceId}
+                        disabled={!selectedApplianceType}
+                        onChange={(e) => setSelectedApplianceId(e.target.value)}
+                      >
+                        <option value="">Selecione o modelo…</option>
+                        {applianceModels.map((app) => (
+                          <option key={app.id} value={app.id}>
+                            {app.model}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  </div>
+
+                  {selectedAppliance && (
+                    <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/60 px-4 py-3">
+                      <dl className="grid grid-cols-3 gap-3">
+                        {[
+                          { label: 'Largura', value: selectedAppliance.width },
+                          { label: 'Altura', value: selectedAppliance.height },
+                          { label: 'Profundidade', value: selectedAppliance.depth },
+                        ].map((dim) => (
+                          <div key={dim.label} className="min-w-0">
+                            <dt className="text-xs text-slate-500">{dim.label}</dt>
+                            <dd className="mt-0.5 text-sm font-medium text-white tabular-nums">
+                              {formatNumber(dim.value, 2)} m
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <p className="mt-3 flex items-start gap-2 text-xs text-slate-500">
+                        <Info size={14} className="mt-px shrink-0" />
+                        As peças da próxima etapa foram preenchidas com estas medidas. Ajuste se precisar.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </CardBody>
+          </Card>
+
+          {/* Etapa 2 — peças e medidas */}
+          <Card className={wizard.stepPanelClass(1)}>
+            <StepCardHeader
               step={2}
               title="Peças e medidas"
-              description="Ajuste faces, dimensões e dificuldade."
-              accent="emerald"
+              actions={
+                totals.m2 > 0 ? (
+                  <span className="text-sm font-medium text-slate-300 tabular-nums">
+                    {formatNumber(totals.m2, 2)} m²
+                  </span>
+                ) : undefined
+              }
             />
-            <div className="flex justify-end -mt-2 mb-4 lg:mb-6">
-              <button
-                type="button"
-                onClick={addItem}
-                className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-300 text-xs font-bold rounded-xl border border-emerald-500/30 transition-colors uppercase tracking-widest active:scale-[0.98]"
-              >
-                <Plus size={16} /> Adicionar peça
-              </button>
-            </div>
-            <h3 className="hidden lg:block text-sm font-mono uppercase tracking-widest text-slate-500 mb-4">
-              Detalhes das peças
-            </h3>
-
-            <div className="space-y-3 lg:space-y-4">
-              {items.map((item) => {
+            <CardBody className="space-y-3 p-4 sm:p-5">
+              {items.map((item, index) => {
                 const qty = itemQuantity(item);
+                const nameId = `deco-piece-${item.id}-name`;
+                const widthId = `deco-piece-${item.id}-width`;
+                const heightId = `deco-piece-${item.id}-height`;
+                const complexityId = `deco-piece-${item.id}-complexity`;
                 return (
-                <motion.div
-                  layout
-                  initial={{ opacity: 0, scale: 0.98 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  key={item.id}
-                  className="p-4 lg:p-5 bg-slate-950/90 rounded-2xl border border-slate-800/90 group transition-all hover:border-slate-700 shadow-sm space-y-3"
-                >
-                  <div className="flex items-end gap-2">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <label className="text-[9px] uppercase font-mono text-slate-500">Nome da Face</label>
-                        {qty > 1 && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-mono font-bold text-emerald-300 tabular-nums">
-                            ×{qty}
-                          </span>
-                        )}
-                      </div>
-                      <input
-                        className="bg-slate-900 border border-slate-800 p-2.5 sm:p-2 rounded-lg text-xs font-bold text-white w-full focus:ring-1 focus:ring-emerald-500"
-                        value={item.name}
-                        onChange={(e) => updateItem(item.id, { name: e.target.value })}
-                      />
-                    </div>
-                    <div className="flex shrink-0 gap-0.5 pb-0.5">
-                      {qty > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => decrementItemQuantity(item.id)}
-                          title="Diminuir quantidade"
-                          aria-label={`Diminuir quantidade de ${item.name}`}
-                          className="text-slate-600 hover:text-emerald-400 min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-emerald-500/10 transition-all text-lg font-bold leading-none"
-                        >
-                          −
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => duplicateItem(item.id)}
-                        title={qty > 1 ? `Aumentar quantidade (atual: ×${qty})` : 'Duplicar peça (×2)'}
-                        aria-label={`Duplicar ${item.name}`}
-                        className="text-slate-600 hover:text-emerald-400 min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-emerald-500/10 transition-all"
-                      >
-                        <Copy size={16} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => removeItem(item.id)}
-                        title="Remover peça"
-                        aria-label={`Remover ${item.name}`}
-                        className="text-slate-600 hover:text-red-400 min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-red-500/10 transition-all"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                    <div>
-                      <label className="text-[9px] uppercase font-mono text-slate-500 block mb-1">Largura (m)</label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        className="bg-slate-900 border border-slate-800 p-2.5 sm:p-2 rounded-lg text-xs text-white w-full font-mono"
-                        value={getDimensionDisplay(item.id, 'width', item.width)}
-                        placeholder="0,00"
-                        onChange={(e) => handleDimensionChange(item.id, 'width', e.target.value)}
-                        onBlur={() => handleDimensionBlur(item.id, 'width')}
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[9px] uppercase font-mono text-slate-500 block mb-1">Altura (m)</label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        className="bg-slate-900 border border-slate-800 p-2.5 sm:p-2 rounded-lg text-xs text-white w-full font-mono"
-                        value={getDimensionDisplay(item.id, 'height', item.height)}
-                        placeholder="0,00"
-                        onChange={(e) => handleDimensionChange(item.id, 'height', e.target.value)}
-                        onBlur={() => handleDimensionBlur(item.id, 'height')}
-                      />
-                    </div>
-                    <div className="col-span-2 md:col-span-2">
-                      <label className="text-[9px] uppercase font-mono text-slate-500 block mb-1">Dificuldade</label>
-                      <select
-                        className="bg-slate-900 border border-slate-800 p-2.5 sm:p-2 rounded-lg text-[10px] text-white w-full font-bold uppercase tracking-tight"
-                        value={item.complexity}
-                        onChange={(e) => updateItem(item.id, { complexity: parseInt(e.target.value) as any })}
-                      >
-                        <option value={1}>Fácil (Plano)</option>
-                        <option value={2}>Médio (Curvas)</option>
-                        <option value={3}>Alto (Cantos/Puxadores)</option>
-                      </select>
-                    </div>
-                  </div>
-                </motion.div>
-              );
-              })}
-            </div>
-          </section>
-
-          {selectedMaterialId && nestingParts.length > 0 && (
-            <div className={cn(wizard.stepPanelClass(3))}>
-              {rollDimensions ? (
-                <RollNestingPreview
-                  accent="emerald"
-                  rollWidth={rollDimensions.width}
-                  rollLength={rollDimensions.length}
-                  parts={nestingParts}
-                  materialLabel={selectedMaterial?.name}
-                />
-              ) : (
-                <section className="bg-slate-900/50 border border-amber-500/20 rounded-2xl p-6 flex gap-4 items-start">
-                  <AlertTriangle className="text-amber-500 shrink-0 mt-0.5" size={20} />
-                  <div>
-                    <h3 className="text-sm font-bold text-amber-200">Dimensões do rolo não disponíveis</h3>
-                    <p className="text-xs text-amber-200/70 mt-1">
-                      Este material não possui largura e comprimento do rolo cadastrados. Reimporte a planilha
-                      &quot;Materiais e aplicações.xlsx&quot; com as colunas &quot;Larguras Disponíveis (m)&quot; e
-                      &quot;Comprimento do Rolo (m)&quot; para visualizar o encaixe das peças.
-                    </p>
-                  </div>
-                </section>
-              )}
-            </div>
-          )}
-
-          <div className={cn(wizard.stepPanelClass(3))}>
-            <BudgetCuttingPlan lineItems={allLineItems} materials={materials} accent="emerald" />
-          </div>
-        </div>
-
-        <div
-          className={cn(
-            'space-y-6',
-            wizard.activeStep === 2 ? 'order-1 lg:order-none' : 'order-2',
-          )}
-        >
-          <BudgetCollapsibleMaterialPanel
-            accent="emerald"
-            step={3}
-            title="Material"
-            description="Escolha o vinil e as dimensões do rolo."
-            panelClassName={cn(
-              mobileStepPanelClass('emerald', wizard.stepPanelClass(2)),
-              'lg:bg-slate-900 lg:border-emerald-500/30 lg:shadow-2xl lg:shadow-emerald-900/10',
-            )}
-            selectedMaterial={selectedMaterial}
-            alwaysExpanded={isMaterialStepActive}
-            isExpanded={materialExpanded}
-            onToggle={() => setMaterialExpanded((v) => !v)}
-          >
-              <MaterialCascadeSelect
-                materials={materials}
-                context={materialContext}
-                selectedMaterialId={selectedMaterialId}
-                onSelectMaterialId={setSelectedMaterialId}
-                onSelectionChange={() => {
-                  setCustomPricePerM2(null);
-                  setCustomTotalPrice(null);
-                }}
-                accent="emerald"
-              />
-
-              <MaterialRollDimensionSelect
-                material={selectedMaterial}
-                selectedWidth={selectedRollWidth}
-                selectedLength={selectedRollLength}
-                onSelectWidth={setSelectedRollWidth}
-                onSelectLength={setSelectedRollLength}
-                accent="emerald"
-              />
-
-              <div className="space-y-2">
-                <label className="text-[10px] uppercase font-mono text-slate-500 ml-1">Valor por m² (Personalizar)</label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    value={customPricePerM2 ?? (selectedMaterial?.pricePerM2 || 0)}
-                    onChange={(e) => setCustomPricePerM2(parseFloat(e.target.value))}
-                    className="w-full h-10 bg-slate-950 border border-slate-800 rounded-lg px-3 text-base sm:text-sm text-emerald-400 focus:ring-1 focus:ring-emerald-500 font-mono"
-                  />
-                  <Zap size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-emerald-500/50" />
-                </div>
-                {customPricePerM2 !== null && (
-                  <button
-                    onClick={() => setCustomPricePerM2(null)}
-                    className="text-[9px] text-emerald-400 underline hover:text-emerald-300 ml-1"
+                  <motion.div
+                    layout
+                    initial={{ opacity: 0, scale: 0.98 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    key={item.id}
+                    className="space-y-3 rounded-lg border border-slate-800 bg-slate-950/40 p-3 sm:p-4"
                   >
-                    Restaurar valor do sistema
-                  </button>
-                )}
-              </div>
-
-              {selectedMaterialId && selectedMaterial && (
-                <div
-                  className={cn(
-                    'pt-4 border-t border-slate-800 p-4 rounded-xl flex flex-col sm:flex-row gap-4',
-                    isRecommended ? 'bg-emerald-500/5 border-emerald-500/20' : 'bg-amber-500/5 border-amber-500/20',
-                  )}
-                >
-                  <div className="w-14 h-14 bg-slate-950 rounded-xl flex items-center justify-center border border-slate-800 shrink-0">
-                    <Package className={cn(isRecommended ? 'text-emerald-500' : 'text-amber-500')} size={22} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex justify-between gap-2">
-                      <h4 className="font-bold text-white truncate">{selectedMaterial.name}</h4>
+                    <div className="flex items-center gap-2">
                       <span
-                        className={cn(
-                          'px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0',
-                          isRecommended ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400',
-                        )}
+                        aria-hidden
+                        className="grid size-7 shrink-0 place-items-center rounded-md bg-slate-800/80 text-xs font-semibold text-slate-300 tabular-nums"
                       >
-                        {isRecommended ? 'Recomendado' : 'Atenção'}
+                        {index + 1}
                       </span>
+                      <label htmlFor={nameId} className="sr-only">
+                        Nome da peça {index + 1}
+                      </label>
+                      <Input
+                        id={nameId}
+                        value={item.name}
+                        placeholder="Nome da peça"
+                        onChange={(e) => updateItem(item.id, { name: e.target.value })}
+                        className="min-w-0 flex-1 font-medium"
+                      />
+                      {qty > 1 && (
+                        <Badge tone="brand" className="tabular-nums">
+                          ×{qty}
+                        </Badge>
+                      )}
+                      <div className="flex shrink-0 items-center">
+                        {qty > 1 && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="sm:size-9"
+                            onClick={() => decrementItemQuantity(item.id)}
+                            title="Diminuir quantidade"
+                            aria-label={`Diminuir quantidade de ${item.name}`}
+                          >
+                            <Minus />
+                          </Button>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="sm:size-9"
+                          onClick={() => duplicateItem(item.id)}
+                          title={qty > 1 ? `Aumentar quantidade (atual: ×${qty})` : 'Duplicar peça (×2)'}
+                          aria-label={`Duplicar ${item.name}`}
+                        >
+                          <Copy />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="sm:size-9 hover:bg-red-500/10 hover:text-red-400"
+                          onClick={() => removeItem(item.id)}
+                          title="Remover peça"
+                          aria-label={`Remover ${item.name}`}
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
                     </div>
-                    <p className="text-xs text-slate-400 mt-1 truncate">
-                      {selectedMaterial.brand} • {selectedMaterial.line}
+
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                      <Field label="Largura" htmlFor={widthId}>
+                        <MeasureInput
+                          id={widthId}
+                          value={getDimensionDisplay(item.id, 'width', item.width)}
+                          onChange={(e) => handleDimensionChange(item.id, 'width', e.target.value)}
+                          onBlur={() => handleDimensionBlur(item.id, 'width')}
+                        />
+                      </Field>
+                      <Field label="Altura" htmlFor={heightId}>
+                        <MeasureInput
+                          id={heightId}
+                          value={getDimensionDisplay(item.id, 'height', item.height)}
+                          onChange={(e) => handleDimensionChange(item.id, 'height', e.target.value)}
+                          onBlur={() => handleDimensionBlur(item.id, 'height')}
+                        />
+                      </Field>
+                      <Field label="Dificuldade" htmlFor={complexityId} className="col-span-2 sm:col-span-1">
+                        <Select
+                          id={complexityId}
+                          value={item.complexity}
+                          onChange={(e) => updateItem(item.id, { complexity: parseInt(e.target.value) as any })}
+                        >
+                          <option value={1}>Fácil (plano)</option>
+                          <option value={2}>Médio (curvas)</option>
+                          <option value={3}>Alto (cantos e puxadores)</option>
+                        </Select>
+                      </Field>
+                    </div>
+                  </motion.div>
+                );
+              })}
+
+              <Button
+                variant="secondary"
+                fullWidth
+                icon={<Plus />}
+                onClick={addItem}
+                className="border-dashed bg-transparent"
+              >
+                Adicionar peça
+              </Button>
+            </CardBody>
+          </Card>
+
+          {/* Etapa 3 — material ou só serviço */}
+          <BudgetCollapsibleMaterialPanel
+            accent="indigo"
+            step={3}
+            title={includeMaterial ? 'Material' : 'Só serviço'}
+            panelClassName={mobileStepPanelClass('indigo', wizard.stepPanelClass(2))}
+            selectedMaterial={activeMaterial}
+            alwaysExpanded
+            isExpanded
+            onToggle={() => {}}
+          >
+            <SupplyModeSelect includeMaterial={includeMaterial} onChange={handleSupplyModeChange} />
+
+            {!includeMaterial ? (
+              <ServicePriceField
+                id="deco-service-price"
+                value={customTotalPrice}
+                suggested={totals.suggestedPrice}
+                hours={totals.hours}
+                onChange={setCustomTotalPrice}
+              />
+            ) : (
+            <>
+            <MaterialCascadeSelect
+              materials={materials}
+              context={materialContext}
+              selectedMaterialId={selectedMaterialId}
+              onSelectMaterialId={setSelectedMaterialId}
+              onSelectionChange={() => {
+                setCustomPricePerM2(null);
+                setCustomTotalPrice(null);
+              }}
+              accent="indigo"
+              loading={materialsLoading}
+              loadError={
+                materialsLoadError
+                  ? 'Verifique sua conexão e recarregue a página para escolher o material.'
+                  : undefined
+              }
+            />
+
+            <MaterialRollDimensionSelect
+              material={selectedMaterial}
+              selectedWidth={selectedRollWidth}
+              selectedLength={selectedRollLength}
+              onSelectWidth={setSelectedRollWidth}
+              onSelectLength={setSelectedRollLength}
+              accent="indigo"
+            />
+
+            <MaterialPricePerM2Field
+              id="deco-price-m2"
+              value={customPricePerM2}
+              catalogPrice={selectedMaterial?.pricePerM2 || 0}
+              onChange={setCustomPricePerM2}
+            />
+
+            {selectedMaterialId && selectedMaterial && (
+              <div className="flex items-start gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-slate-800/80 text-slate-300">
+                  <Package size={18} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-sm font-semibold text-white">{selectedMaterial.name}</p>
+                  <p className="mt-0.5 break-words text-xs text-slate-400">
+                    {selectedMaterial.brand} · {selectedMaterial.line}
+                  </p>
+                  <Badge tone={isRecommended ? 'success' : 'warning'} dot className="mt-2">
+                    {isRecommended ? 'Recomendado' : 'Não indicado'}
+                  </Badge>
+                  {!isRecommended && (
+                    <p className="mt-1.5 text-xs text-amber-300/90">
+                      No catálogo, este material não está indicado para {subType.toLowerCase()}.
                     </p>
-                  </div>
+                  )}
                 </div>
-              )}
+              </div>
+            )}
+            </>
+            )}
           </BudgetCollapsibleMaterialPanel>
 
-          <section
-            id="budget-summary"
-            className={cn(
-              mobileStepPanelClass('emerald', wizard.stepPanelClass(3)),
-              'lg:bg-slate-900 lg:border-emerald-500/30 lg:shadow-2xl lg:shadow-emerald-900/10',
-            )}
-          >
-            <BudgetMobileStepHeader
+          {/* Etapa 4 — resumo, valores e ações */}
+          <Card id="budget-summary" className={cn(wizard.stepPanelClass(3), 'scroll-mt-28')}>
+            <StepCardHeader
               step={4}
-              title="Revisar e salvar"
-              description="Confira valores antes de gerar o PDF."
-              accent="emerald"
+              title="Resumo e valores"
             />
-            <h3 className="hidden lg:flex text-lg font-bold text-white mb-6 items-center gap-2">
-              <LayoutDashboard className="text-emerald-500" size={20} />
-              Resumo do Projeto
-            </h3>
-
-            <div className="space-y-6">
-              <div className="space-y-4">
-                  {totals.hasRollPricing ? (
-                    <>
-                      <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-xs">
-                        <span className="text-slate-400 italic leading-snug">Comprimento usado no rolo</span>
-                        <span className="font-mono text-white shrink-0">{totals.usedLength.toFixed(2)} m</span>
-                      </div>
-                      {totals.rollsNeeded > 1 && (
-                        <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-xs">
-                          <span className="text-slate-400 italic leading-snug">Rolos necessários</span>
-                          <span className="font-mono text-amber-300 font-bold shrink-0">{totals.rollsNeeded}×</span>
-                        </div>
-                      )}
-                      <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-xs">
-                        <span className="text-slate-400 italic leading-snug">Área usada no rolo</span>
-                        <span className="font-mono text-white shrink-0">{totals.rollAreaM2.toFixed(2)} m²</span>
-                      </div>
-                      <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-xs">
-                        <span className="text-slate-400 italic leading-snug pr-0 sm:pr-4">
-                          Material faturado (usado + {Math.round((ROLL_WASTE_FACTOR - 1) * 100)}%)
-                        </span>
-                        <span className="font-mono text-emerald-300 font-bold shrink-0">{totals.finalM2.toFixed(2)} m²</span>
-                      </div>
-                    </>
-                  ) : selectedMaterialId && nestingParts.length > 0 ? (
-                    <p className="text-[10px] text-amber-400/90 italic leading-snug">
-                      Cadastre largura e comprimento do rolo no material para calcular o consumo (usado + 15%).
+            <CardBody className="space-y-5 p-4 sm:p-5">
+              {!editorEmpty && (
+                <div className="hidden rounded-lg border border-slate-800 bg-slate-950/60 p-4 lg:block">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium text-slate-400">
+                      {currentValueLabel}
                     </p>
-                  ) : null}
-                  <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-sm border-t border-slate-800/50 pt-2">
-                    <span className="text-slate-400 font-bold leading-snug">Mão de Obra</span>
-                    <span className="font-mono text-emerald-400 font-bold shrink-0">{totals.hours.toFixed(1)} hrs</span>
+                    {customTotalPrice !== null && !isEditingTotal && (
+                      <Badge tone="brand">Valor ajustado</Badge>
+                    )}
                   </div>
-              </div>
-
-              <div
-                className={cn(
-                  'bg-emerald-600/10 border border-emerald-500/20 p-5 rounded-2xl shadow-inner text-center hidden',
-                  !editorEmpty && 'lg:block',
-                )}
-              >
-                <p className="text-[10px] font-mono text-emerald-400 uppercase tracking-widest mb-1 font-bold">
-                  {lineItems.length > 0 ? 'Valor deste item' : 'Total Sugerido'}
-                </p>
-                {isEditingTotal ? (
-                  <input
-                    type="number"
-                    autoFocus
-                    value={totalDraft}
-                    onChange={(e) => setTotalDraft(e.target.value)}
-                    onBlur={() => {
-                      setIsEditingTotal(false);
-                      const parsed = parseFloat(totalDraft.replace(',', '.'));
-                      setCustomTotalPrice(Number.isNaN(parsed) ? null : Math.round(parsed * 100) / 100);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') e.currentTarget.blur();
-                      if (e.key === 'Escape') setIsEditingTotal(false);
-                    }}
-                    className="w-full bg-transparent text-4xl font-black text-white tracking-tighter focus:outline-none"
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTotalDraft(totals.price ? totals.price.toFixed(2) : '');
-                      setIsEditingTotal(true);
-                    }}
-                    className="w-full flex items-center justify-center gap-2 group"
-                  >
-                    <h4 className="text-4xl font-black text-white tracking-tighter">
-                      {formatCurrency(totals.price)}
-                    </h4>
-                    <Pencil size={16} className="text-emerald-400/50 group-hover:text-emerald-300 shrink-0" />
-                  </button>
-                )}
-                {customTotalPrice !== null && !isEditingTotal && (
-                  <button
-                    type="button"
-                    onClick={() => setCustomTotalPrice(null)}
-                    className="text-[10px] text-emerald-400 underline hover:text-emerald-300 block mx-auto mt-2"
-                  >
-                    Restaurar valor sugerido ({formatCurrency(totals.suggestedPrice)})
-                  </button>
-                )}
-              </div>
+                  {isEditingTotal ? (
+                    <input
+                      type="number"
+                      autoFocus
+                      aria-label="Valor do item"
+                      value={totalDraft}
+                      onChange={(e) => setTotalDraft(e.target.value)}
+                      onBlur={() => {
+                        setIsEditingTotal(false);
+                        const parsed = parseFloat(totalDraft.replace(',', '.'));
+                        setCustomTotalPrice(Number.isNaN(parsed) ? null : Math.round(parsed * 100) / 100);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                        if (e.key === 'Escape') setIsEditingTotal(false);
+                      }}
+                      className={cn(inputClass, 'mt-2 h-12 text-2xl font-semibold tabular-nums sm:text-2xl')}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      title="Editar valor"
+                      onClick={() => {
+                        setTotalDraft(totals.price ? totals.price.toFixed(2) : '');
+                        setIsEditingTotal(true);
+                      }}
+                      className="group mt-1 flex w-full items-center justify-between gap-2 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+                    >
+                      <span className="text-3xl font-semibold tracking-tight text-white tabular-nums">
+                        {formatCurrency(totals.price)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 group-hover:text-slate-300">
+                        <Pencil size={14} />
+                        Editar
+                      </span>
+                    </button>
+                  )}
+                  {customTotalPrice !== null && !isEditingTotal && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomTotalPrice(null)}
+                      className="mt-2 text-xs text-brand-400 underline-offset-4 hover:text-brand-300 hover:underline"
+                    >
+                      Restaurar valor sugerido ({formatCurrency(totals.suggestedPrice)})
+                    </button>
+                  )}
+                </div>
+              )}
 
               {!editorEmpty && (
                 <BudgetMobileTotalHero
                   total={totals.price}
-                  label={lineItems.length > 0 ? 'Valor deste item' : 'Total sugerido'}
-                  accent="emerald"
+                  label={currentValueLabel}
+                  accent="indigo"
                   isOverridden={customTotalPrice !== null}
                   onChangeOverride={setCustomTotalPrice}
                 />
               )}
 
+              <div>
+                <SectionLabel>{includeMaterial ? 'Consumo e mão de obra' : 'Mão de obra'}</SectionLabel>
+                <dl className="divide-y divide-slate-800/80 text-sm">
+                  <SummaryRow label="Área das peças" value={`${formatNumber(totals.m2, 2)} m²`} />
+                  {!includeMaterial && <SummaryRow label="Material" value="Não incluso (só serviço)" />}
+                  {totals.hasRollPricing && (
+                    <>
+                      <SummaryRow label="Comprimento usado no rolo" value={`${formatNumber(totals.usedLength, 2)} m`} />
+                      {totals.rollsNeeded > 1 && (
+                        <SummaryRow
+                          label="Rolos necessários"
+                          value={<Badge tone="warning">{totals.rollsNeeded} rolos</Badge>}
+                        />
+                      )}
+                      <SummaryRow label="Área usada no rolo" value={`${formatNumber(totals.rollAreaM2, 2)} m²`} />
+                      <SummaryRow
+                        label={`Material faturado (usado + ${Math.round((ROLL_WASTE_FACTOR - 1) * 100)}%)`}
+                        value={`${formatNumber(totals.finalM2, 2)} m²`}
+                        strong
+                      />
+                    </>
+                  )}
+                  <SummaryRow label="Mão de obra estimada" value={`${formatNumber(totals.hours, 1)} h`} strong />
+                </dl>
+                {!totals.hasRollPricing && activeMaterialId && nestingParts.length > 0 && (
+                  <Alert tone="warning" className="mt-3">
+                    Cadastre largura e comprimento do rolo no material para calcular o consumo (usado + 15%).
+                  </Alert>
+                )}
+              </div>
+
               <BudgetLineItemsPanel
                 lineItems={lineItems}
                 currentItem={currentLineItem}
                 materials={materials}
-                accent="emerald"
+                accent="indigo"
                 itemNoun="item"
                 onAdd={handleAddItem}
                 onEdit={handleEditItem}
                 onRemove={handleRemoveItem}
               />
 
-              {selectedMaterial && (
+              {activeMaterial && (
                 <SupplierWhatsAppButton
-                  brand={selectedMaterial.brand}
-                  line={getMaterialProductLine(selectedMaterial)}
+                  brand={activeMaterial.brand}
+                  line={getMaterialProductLine(activeMaterial)}
                   variant="primary"
                   messageContext={{
                     customerName: customerName || 'Cliente',
                     projectLabel: selectedAppliance
                       ? `${subType}: ${selectedAppliance.make} ${selectedAppliance.model}`
                       : subType,
-                    brand: selectedMaterial.brand,
-                    line: getMaterialProductLine(selectedMaterial),
+                    brand: activeMaterial.brand,
+                    line: getMaterialProductLine(activeMaterial),
                     areaM2: totals.finalM2,
                     totalPrice: totals.price,
                     budgetType: 'Decorativo',
@@ -1474,7 +1506,7 @@ export default function DecorativeCalculator() {
                 isCustom={paymentTerms !== null}
                 onChange={setPaymentTerms}
                 onReset={() => setPaymentTerms(null)}
-                accent="emerald"
+                accent="indigo"
                 total={currentBudget.totalPrice}
               />
 
@@ -1484,7 +1516,7 @@ export default function DecorativeCalculator() {
                 isBudgetSaved={isBudgetSaved}
                 onSave={handleSave}
                 onGeneratePDF={handleGeneratePDF}
-                accent="emerald"
+                accent="indigo"
                 onSaveBlocked={() => {
                   const msg = getExportValidationMessage();
                   if (msg) showNotice(msg, 'warning');
@@ -1494,10 +1526,124 @@ export default function DecorativeCalculator() {
                   if (msg) showNotice(msg, 'warning');
                 }}
               />
+            </CardBody>
+          </Card>
+
+          {activeMaterialId && nestingParts.length > 0 && (
+            <div className={wizard.stepPanelClass(3)}>
+              {rollDimensions ? (
+                <RollNestingPreview
+                  accent="indigo"
+                  rollWidth={rollDimensions.width}
+                  rollLength={rollDimensions.length}
+                  parts={nestingParts}
+                  materialLabel={activeMaterial?.name}
+                />
+              ) : (
+                <Alert tone="warning" title="Dimensões do rolo não cadastradas">
+                  Este material não tem largura e comprimento do rolo cadastrados. Reimporte a planilha
+                  &quot;Materiais e aplicações.xlsx&quot; com as colunas &quot;Larguras Disponíveis (m)&quot; e
+                  &quot;Comprimento do Rolo (m)&quot; para ver o encaixe das peças.
+                </Alert>
+              )}
             </div>
-          </section>
+          )}
+
+          {allLineItems.some((item) => item.materialId) && (
+            <div className={wizard.stepPanelClass(3)}>
+              <BudgetCuttingPlan lineItems={allLineItems} materials={materials} accent="indigo" />
+            </div>
+          )}
+
+          <BudgetStepNav
+            steps={flowSteps}
+            activeStep={wizard.activeStep}
+            onBack={wizard.goBack}
+            onNext={tryGoNext}
+          />
         </div>
+
+        <BudgetSideSummary
+          total={currentBudget.totalPrice}
+          caption={
+            completeItemsCount === 0
+              ? 'Complete as etapas para calcular'
+              : `${completeItemsCount} ${completeItemsCount === 1 ? 'item' : 'itens'} no orçamento`
+          }
+          rows={sideSummaryRows}
+        />
       </div>
     </div>
   );
+}
+
+/** Cabeçalho de etapa: número da etapa no quadrado do ícone, título e descrição. */
+function StepCardHeader({
+  step,
+  title,
+  description,
+  actions,
+}: {
+  step: number;
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+}) {
+  return (
+    <CardHeader
+      icon={<span className="text-sm font-semibold tabular-nums">{step}</span>}
+      title={title}
+      description={description}
+      actions={actions}
+      className="px-4 pt-4 sm:px-5 sm:pt-5"
+    />
+  );
+}
+
+/** Campo de medida em metros, com sufixo "m". */
+function MeasureInput({
+  id,
+  value,
+  onChange,
+  onBlur,
+}: {
+  id: string;
+  value: string;
+  onChange: (e: ChangeEvent<HTMLInputElement>) => void;
+  onBlur: () => void;
+}) {
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type="text"
+        inputMode="decimal"
+        placeholder="0,00"
+        value={value}
+        onChange={onChange}
+        onBlur={onBlur}
+        className={cn(inputClass, 'pr-8 tabular-nums')}
+      />
+      <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">
+        m
+      </span>
+    </div>
+  );
+}
+
+/** Linha do resumo: rótulo à esquerda, valor alinhado à direita em tabular-nums. */
+function SummaryRow({ label, value, strong }: { label: string; value: ReactNode; strong?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-2 first:pt-0 last:pb-0">
+      <dt className="min-w-0 text-slate-400">{label}</dt>
+      <dd className={cn('shrink-0 text-right tabular-nums', strong ? 'font-medium text-white' : 'text-slate-200')}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+/** Número com vírgula decimal (pt-BR), sem separador de milhar. */
+function formatNumber(value: number, digits: number): string {
+  return value.toFixed(digits).replace('.', ',');
 }

@@ -49,7 +49,7 @@ export function useBudgetWizard(steps: BudgetFlowStep[], initialStep = 0) {
   );
 
   const stepPanelClass = useCallback(
-    (index: number) => (activeStep !== index ? 'hidden lg:block' : 'block'),
+    (index: number) => (activeStep !== index ? 'hidden' : 'block'),
     [activeStep],
   );
 

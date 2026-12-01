@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { AlertTriangle, Layers } from 'lucide-react';
+import { Layers } from 'lucide-react';
+import { Alert } from './ui/Feedback';
 import { BudgetLineItem, Material, Vehicle } from '../types';
 import { buildBudgetCuttingPlan } from '../utils/budgetCuttingPlan';
 import RollNestingPreview from './RollNestingPreview';
@@ -29,13 +30,17 @@ export default function BudgetCuttingPlan({
   return (
     <section className="space-y-4">
       <div className="flex items-start gap-3">
-        <Layers size={18} className={accent === 'emerald' ? 'text-emerald-400' : 'text-indigo-400'} />
-        <div>
-          <h3 className="text-sm font-bold text-white">
-            Plano de corte do orçamento · {plan.groups.length}{' '}
-            {plan.groups.length === 1 ? 'material' : 'materiais'}
+        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-slate-800/80 text-slate-300">
+          <Layers size={16} />
+        </span>
+        <div className="min-w-0">
+          <h3 className="text-[15px] font-semibold leading-6 text-white">
+            Plano de corte do orçamento
+            <span className="font-normal text-slate-400">
+              {' '}· {plan.groups.length} {plan.groups.length === 1 ? 'material' : 'materiais'}
+            </span>
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="mt-0.5 text-sm text-slate-400 leading-relaxed">
             Cortes do mesmo material dividem o rolo; materiais diferentes ficam em rolos separados.
             Os números (#1, #2…) indicam o item do orçamento.
           </p>
@@ -59,10 +64,9 @@ export default function BudgetCuttingPlan({
       ))}
 
       {plan.itemsWithoutRoll.length > 0 && (
-        <p className="flex items-start gap-2 text-xs text-amber-300/80">
-          <AlertTriangle size={14} className="shrink-0 mt-0.5" />
+        <Alert tone="warning">
           Sem medida de rolo cadastrada, fora do plano: {plan.itemsWithoutRoll.join(' · ')}
-        </p>
+        </Alert>
       )}
     </section>
   );

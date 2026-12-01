@@ -1,8 +1,13 @@
-import { Trash2, Pencil } from 'lucide-react';
 import { Appliance } from '../../types';
-import DataTable, { type DataTableColumn } from './DataTable';
+import Badge from '../ui/Badge';
+import DataTable, { RowActions, type DataTableColumn, type DataTableFilterProps } from './DataTable';
 
-interface ApplianceCatalogTableProps {
+/** Busca da lista de eletros (termo já em minúsculas). A página usa para as contagens dos filtros. */
+export function applianceMatchesSearch(a: Appliance, q: string): boolean {
+  return `${a.make} ${a.type} ${a.model}`.toLowerCase().includes(q);
+}
+
+interface ApplianceCatalogTableProps extends DataTableFilterProps {
   appliances: Appliance[];
   /** Eletro recém-salvo, destacado na lista. */
   highlightId: string | null;
@@ -10,87 +15,93 @@ interface ApplianceCatalogTableProps {
   onRemove: (id: string) => void;
 }
 
+function meters(value: number) {
+  return value.toFixed(2).replace('.', ',');
+}
+
 export default function ApplianceCatalogTable({
   appliances,
   highlightId,
   onEdit,
   onRemove,
+  ...filterProps
 }: ApplianceCatalogTableProps) {
+  const dimension = (field: 'width' | 'height' | 'depth') => (a: Appliance) => (
+    <span className="text-slate-300 tabular-nums">{meters(a[field])}</span>
+  );
+
   const columns: DataTableColumn<Appliance>[] = [
     {
       id: 'make',
       header: 'Marca',
       sortable: true,
       sortValue: (a) => a.make,
+      mobile: 'subtitle',
       cell: (a) => <span className="font-medium text-white">{a.make || '—'}</span>,
+      mobileCell: (a) => <span>{a.make || '—'}</span>,
     },
     {
       id: 'type',
       header: 'Tipo',
       sortable: true,
       sortValue: (a) => a.type,
-      cell: (a) => (
-        <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-md bg-slate-800 text-emerald-300">
-          {a.type}
-        </span>
-      ),
+      mobile: 'badge',
+      cell: (a) => <Badge>{a.type}</Badge>,
     },
     {
       id: 'model',
       header: 'Modelo',
       sortable: true,
       sortValue: (a) => a.model,
-      cell: (a) => <span className="text-slate-300">{a.model}</span>,
+      mobile: 'title',
+      cell: (a) => <span className="text-slate-200">{a.model}</span>,
+      mobileCell: (a) => <span className="font-medium text-white">{a.model}</span>,
     },
     {
       id: 'width',
-      header: 'Larg. (m)',
+      header: 'Largura (m)',
       sortable: true,
       sortValue: (a) => a.width,
       align: 'right',
-      cell: (a) => <span className="font-mono text-slate-400 tabular-nums">{a.width.toFixed(2)}</span>,
+      mobile: 'hidden',
+      cell: dimension('width'),
     },
     {
       id: 'height',
-      header: 'Alt. (m)',
+      header: 'Altura (m)',
       sortable: true,
       sortValue: (a) => a.height,
       align: 'right',
-      cell: (a) => <span className="font-mono text-slate-400 tabular-nums">{a.height.toFixed(2)}</span>,
+      mobile: 'hidden',
+      cell: dimension('height'),
     },
     {
       id: 'depth',
-      header: 'Prof. (m)',
+      header: 'Profund. (m)',
       sortable: true,
       sortValue: (a) => a.depth,
       align: 'right',
-      className: 'hidden sm:table-cell',
-      cell: (a) => <span className="font-mono text-slate-400 tabular-nums">{a.depth.toFixed(2)}</span>,
+      mobile: 'detail',
+      mobileLabel: 'L × A × P',
+      cell: dimension('depth'),
+      mobileCell: (a) => (
+        <span className="tabular-nums">
+          {meters(a.width)} × {meters(a.height)} × {meters(a.depth)} m
+        </span>
+      ),
     },
     {
       id: 'actions',
       header: '',
       align: 'right',
-      className: 'w-24',
+      className: 'w-20',
+      mobile: 'actions',
       cell: (a) => (
-        <div className="flex items-center justify-end gap-1">
-          <button
-            type="button"
-            onClick={() => onEdit(a.id)}
-            className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-emerald-400 hover:bg-emerald-500/10"
-            title="Editar"
-          >
-            <Pencil size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onRemove(a.id)}
-            className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10"
-            title="Excluir"
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
+        <RowActions
+          label={`${a.make} ${a.model}`.trim()}
+          onEdit={() => onEdit(a.id)}
+          onRemove={() => onRemove(a.id)}
+        />
       ),
     },
   ];
@@ -103,12 +114,11 @@ export default function ApplianceCatalogTable({
       onSelectRow={(id) => id && onEdit(id)}
       highlightId={highlightId}
       defaultSort={{ columnId: 'make', direction: 'asc' }}
-      searchPlaceholder="Buscar marca, tipo, modelo..."
-      filterRow={(a, q) =>
-        `${a.make} ${a.type} ${a.model}`.toLowerCase().includes(q)
-      }
+      searchPlaceholder="Buscar marca, tipo ou modelo…"
+      filterRow={applianceMatchesSearch}
       emptyMessage="Nenhum eletro na lista."
       itemLabel="eletrodomésticos"
+      {...filterProps}
     />
   );
 }

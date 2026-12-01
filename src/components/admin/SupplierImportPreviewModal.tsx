@@ -34,7 +34,6 @@ export default function SupplierImportPreviewModal({
       open={open}
       fileName={fileName}
       titleId="supplier-import-title"
-      description="Revise os fornecedores antes de confirmar a importação."
       stats={[
         { label: 'Válidos', value: String(validCount), accent: 'emerald' },
         { label: 'Erros', value: String(errorCount) },
@@ -52,30 +51,30 @@ export default function SupplierImportPreviewModal({
       onClose={onClose}
     >
       {validCount > 0 && (
-        <div className="overflow-x-auto max-h-48 rounded-lg border border-slate-800">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="bg-slate-950 border-b border-slate-800">
-                <th className="px-3 py-2 text-slate-500 font-mono uppercase">Razão social</th>
-                <th className="px-3 py-2 text-slate-500 font-mono uppercase">CNPJ</th>
-                <th className="px-3 py-2 text-slate-500 font-mono uppercase">Contatos</th>
-                <th className="px-3 py-2 text-slate-500 font-mono uppercase">Vínculos</th>
+        <div className="max-h-56 overflow-auto rounded-lg border border-slate-800">
+          <table className="w-full text-left text-sm">
+            <thead className="sticky top-0 bg-slate-900">
+              <tr className="border-b border-slate-800">
+                <th className="h-9 px-3 text-xs font-medium text-slate-400">Razão social</th>
+                <th className="h-9 px-3 text-xs font-medium text-slate-400">CNPJ</th>
+                <th className="h-9 px-3 text-xs font-medium text-slate-400 text-right">Contatos</th>
+                <th className="h-9 px-3 text-xs font-medium text-slate-400 text-right">Vínculos</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-slate-800/70">
               {preview!.suppliers.slice(0, 20).map((s, i) => (
-                <tr key={i} className="border-b border-slate-800/60">
-                  <td className="px-3 py-2 text-white">{s.legalName}</td>
-                  <td className="px-3 py-2 text-slate-400 font-mono">{formatCnpj(s.cnpj || '')}</td>
-                  <td className="px-3 py-2 text-slate-400">{s.contacts?.length ?? 0}</td>
-                  <td className="px-3 py-2 text-slate-400">{s.productLinks?.length ?? 0}</td>
+                <tr key={i}>
+                  <td className="px-3 py-2 text-slate-200">{s.legalName}</td>
+                  <td className="px-3 py-2 text-slate-400 tabular-nums whitespace-nowrap">{formatCnpj(s.cnpj || '')}</td>
+                  <td className="px-3 py-2 text-slate-300 tabular-nums text-right">{s.contacts?.length ?? 0}</td>
+                  <td className="px-3 py-2 text-slate-300 tabular-nums text-right">{s.productLinks?.length ?? 0}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           {validCount > 20 && (
-            <p className="text-[10px] text-slate-500 p-2 font-mono">
-              +{validCount - 20} fornecedor(es) não exibidos
+            <p className="border-t border-slate-800 px-3 py-2 text-xs text-slate-500">
+              E mais {validCount - 20} fornecedor(es) que não aparecem nesta prévia.
             </p>
           )}
         </div>

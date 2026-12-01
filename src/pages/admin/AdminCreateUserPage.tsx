@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, UserPlus } from 'lucide-react';
+import { ArrowLeft, Check, UserPlus, KeyRound, UserRound } from 'lucide-react';
 import { adminService } from '../../services/adminService';
 import { AreaOfExpertise } from '../../types';
 import { ROUTES } from '../../routes/paths';
 import { EXPERTISE_OPTIONS } from '../../constants/profile';
 import { getPasswordValidationMessage } from '../../lib/password';
 import { cn } from '../../lib/utils';
+import { Alert, Button, Card, CardBody, CardFooter, CardHeader, Field as UIField, Input, PageHeader, buttonClass } from '../../components/ui';
 
 export default function AdminCreateUserPage() {
   const navigate = useNavigate();
@@ -71,87 +72,104 @@ export default function AdminCreateUserPage() {
   };
 
   return (
-    <div className="space-y-6 max-w-2xl">
-      <Link
-        to={ROUTES.admin.users}
-        className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white"
-      >
-        <ArrowLeft size={16} />
-        Voltar à lista
-      </Link>
-
-      <div>
-        <h3 className="text-xl font-bold text-white flex items-center gap-2">
-          <UserPlus className="text-amber-400" size={22} />
-          Cadastrar aplicador
-        </h3>
-        <p className="text-sm text-slate-500 mt-1">
-          Criação manual pela administração. O usuário poderá completar o endereço no perfil depois.
-        </p>
+    <div className="space-y-6">
+      <div className="space-y-4">
+        <Link
+          to={ROUTES.admin.users}
+          className="inline-flex items-center gap-2 text-sm text-slate-400 hover:text-white transition-colors rounded-sm"
+        >
+          <ArrowLeft size={16} />
+          Voltar para usuários
+        </Link>
+        <PageHeader
+          title="Cadastrar aplicador"
+          description="Criação manual pela administração. O aplicador pode completar o endereço e o restante do perfil depois."
+        />
       </div>
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
-        <section className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 space-y-4">
-          <h4 className="text-sm font-bold text-white">Conta</h4>
-          <Field label="Nome da oficina" value={businessName} onChange={setBusinessName} />
-          <Field label="E-mail" type="email" value={email} onChange={setEmail} />
-          <Field
-            label="Senha inicial"
-            type="password"
-            value={password}
-            onChange={setPassword}
-            hint="Mín. 8 caracteres, letra, número e caractere especial"
-          />
-        </section>
+      <form onSubmit={(e) => void handleSubmit(e)} className="max-w-3xl space-y-6">
+        <Card>
+          <CardHeader icon={<KeyRound />} title="Conta de acesso" />
+          <CardBody className="space-y-4">
+            <Field label="Nome da oficina" value={businessName} onChange={setBusinessName} required autoComplete="organization" />
+            <Field label="E-mail" type="email" value={email} onChange={setEmail} required autoComplete="off" />
+            <Field
+              label="Senha inicial"
+              type="password"
+              value={password}
+              onChange={setPassword}
+              required
+              autoComplete="new-password"
+              hint="Mínimo de 8 caracteres, com letra, número e caractere especial."
+            />
+          </CardBody>
+        </Card>
 
-        <section className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 space-y-4">
-          <h4 className="text-sm font-bold text-white">Aplicador</h4>
-          <Field label="Nome completo" value={fullName} onChange={setFullName} />
-          <Field
-            label="Telefone (com DDD)"
-            value={phoneNational}
-            onChange={setPhoneNational}
-            placeholder="11999998888"
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Cidade (opcional)" value={city} onChange={setCity} />
-            <Field label="UF (opcional)" value={stateCode} onChange={setStateCode} maxLength={2} />
-          </div>
-          <div>
-            <p className="text-[10px] font-mono uppercase text-slate-500 mb-2">Especialidades</p>
-            <div className="flex flex-wrap gap-2">
-              {EXPERTISE_OPTIONS.map((area) => (
-                <button
-                  key={area}
-                  type="button"
-                  onClick={() => toggleArea(area)}
-                  className={cn(
-                    'text-xs px-3 py-1.5 rounded-full border transition-colors',
-                    areasOfExpertise.includes(area)
-                      ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
-                      : 'border-slate-700 text-slate-400 hover:border-slate-600',
-                  )}
-                >
-                  {area}
-                </button>
-              ))}
+        <Card>
+          <CardHeader icon={<UserRound />} title="Dados do aplicador" />
+          <CardBody className="space-y-4">
+            <Field label="Nome completo" value={fullName} onChange={setFullName} required autoComplete="off" />
+            <Field
+              label="Telefone com DDD"
+              value={phoneNational}
+              onChange={setPhoneNational}
+              placeholder="11 99999-8888"
+              required
+              inputMode="tel"
+              autoComplete="off"
+            />
+            <div className="grid grid-cols-[minmax(0,1fr)_88px] sm:grid-cols-[minmax(0,1fr)_120px] gap-3">
+              <Field label="Cidade" value={city} onChange={setCity} hint="Opcional" autoComplete="off" />
+              <Field label="UF" value={stateCode} onChange={setStateCode} maxLength={2} placeholder="SP" hint="Opcional" className="uppercase" autoComplete="off" />
             </div>
-          </div>
-        </section>
-
-        {error && (
-          <p className="text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl p-3">
-            {error}
-          </p>
-        )}
-
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full py-3 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white font-semibold text-sm transition-colors"
-        >
-          {loading ? 'Criando...' : 'Criar conta'}
-        </button>
+            <fieldset>
+              <legend className="text-sm font-medium text-slate-300 mb-2">
+                Especialidades<span className="text-red-400 ml-0.5">*</span>
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {EXPERTISE_OPTIONS.map((area) => {
+                  const active = areasOfExpertise.includes(area);
+                  return (
+                    <button
+                      key={area}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleArea(area)}
+                      className={cn(
+                        'inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-sm font-medium transition-colors',
+                        active
+                          ? 'bg-brand-500/10 border-brand-500/40 text-brand-200'
+                          : 'border-slate-700/80 bg-slate-950/60 text-slate-400 hover:border-slate-600 hover:text-slate-200',
+                      )}
+                    >
+                      {active && <Check size={14} className="text-brand-400" />}
+                      {area}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
+          </CardBody>
+          <CardFooter className="flex-col items-stretch sm:flex-row sm:items-center sm:justify-between gap-3">
+            {error ? (
+              <Alert tone="danger" className="sm:flex-1">
+                {error}
+              </Alert>
+            ) : (
+              <p className="text-xs text-slate-500 sm:flex-1">
+                <span className="text-red-400">*</span> Campos obrigatórios
+              </p>
+            )}
+            <div className="flex flex-col-reverse sm:flex-row gap-2 shrink-0">
+              <Link to={ROUTES.admin.users} className={buttonClass('ghost', 'md')}>
+                Cancelar
+              </Link>
+              <Button type="submit" variant="primary" loading={loading} icon={<UserPlus />}>
+                {loading ? 'Criando…' : 'Criar conta'}
+              </Button>
+            </div>
+          </CardFooter>
+        </Card>
       </form>
     </div>
   );
@@ -165,6 +183,10 @@ function Field({
   hint,
   placeholder,
   maxLength,
+  required,
+  className,
+  inputMode,
+  autoComplete,
 }: {
   label: string;
   value: string;
@@ -173,19 +195,25 @@ function Field({
   hint?: string;
   placeholder?: string;
   maxLength?: number;
+  required?: boolean;
+  className?: string;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+  autoComplete?: string;
 }) {
+  const id = `adm-new-${label.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-')}`;
   return (
-    <div>
-      <label className="text-[10px] font-mono uppercase text-slate-500">{label}</label>
-      <input
+    <UIField label={label} htmlFor={id} hint={hint} required={required}>
+      <Input
+        id={id}
         type={type}
         value={value}
         maxLength={maxLength}
         placeholder={placeholder}
+        inputMode={inputMode}
+        autoComplete={autoComplete}
         onChange={(e) => onChange(e.target.value)}
-        className="mt-1 w-full py-2.5 px-3 rounded-xl bg-slate-950 border border-slate-800 text-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-amber-500/50"
+        className={className}
       />
-      {hint && <p className="text-[10px] text-slate-600 mt-1">{hint}</p>}
-    </div>
+    </UIField>
   );
 }

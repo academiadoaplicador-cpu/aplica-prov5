@@ -1,16 +1,15 @@
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { useState, useMemo, useEffect, useRef, useCallback, type ReactNode } from 'react';
 import {
   Car,
-  Search,
-  AlertCircle,
-  Package,
-  Zap,
-  LayoutDashboard,
-  ChevronDown,
+  Check,
+  CheckCircle2,
   Info,
-  AlertTriangle,
-  History,
+  ListChecks,
+  Minus,
+  Package,
   Pencil,
+  Plus,
+  Search,
 } from 'lucide-react';
 import {
   getMissingMeasurementParts,
@@ -27,25 +26,34 @@ import BudgetPaymentTermsPanel from './BudgetPaymentTermsPanel';
 import { hasPaymentTerms, normalizePaymentTerms } from '../constants/paymentMethods';
 import { databaseService } from '../services/databaseService';
 import { formatCurrency, generateId, cn } from '../lib/utils';
-import { motion } from 'motion/react';
 
 import { pdfService } from '../services/pdfService';
-import PageHeader from './settings/PageHeader';
+import PageHeader from './ui/PageHeader';
 import BudgetSavePdfActions from './BudgetSavePdfActions';
 import BudgetFlowStepper, { type BudgetFlowStep } from './BudgetFlowStepper';
 import BudgetWizardNavBar from './BudgetWizardNavBar';
 import { useBudgetWizard } from '../hooks/useBudgetWizard';
 import { useMobileBottomExtras } from '../contexts/MobileBottomExtrasContext';
-import BudgetMobileStepHeader from './budget-mobile/BudgetMobileStepHeader';
 import BudgetCollapsibleMaterialPanel from './budget-mobile/BudgetCollapsibleMaterialPanel';
 import BudgetMobileTotalHero from './budget-mobile/BudgetMobileTotalHero';
+import { mobileStepPanelClass } from './budget-mobile/budgetMobileStyles';
 import {
-  mobileStepPanelClass,
-  mobileFieldLabel,
-  mobileFieldInput,
-  mobileSelectInput,
-} from './budget-mobile/budgetMobileStyles';
-import MaterialCascadeSelect from './MaterialCascadeSelect';
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  Field,
+  Label,
+  SectionLabel,
+  Select,
+  Textarea,
+  hintClass,
+  inputClass,
+  labelClass,
+} from './ui';
+import MaterialCascadeSelect, { MaterialPricePerM2Field } from './MaterialCascadeSelect';
 import MaterialRollDimensionSelect from './MaterialRollDimensionSelect';
 import RollNestingPreview from './RollNestingPreview';
 import BudgetCuttingPlan from './BudgetCuttingPlan';
@@ -55,6 +63,9 @@ import type { NestingPartInput } from '../utils/rollNesting';
 import { getMaterialProductLine } from '../utils/materialSelection';
 import SupplierWhatsAppButton from './SupplierWhatsAppButton';
 import BudgetNotice from './budget-mobile/BudgetNotice';
+import { ServicePriceField, SupplyModeSelect } from './budget-mobile/BudgetSupplyMode';
+import BudgetStepNav from './BudgetStepNav';
+import BudgetSideSummary from './BudgetSideSummary';
 import { useBudgetNotice } from '../hooks/useBudgetNotice';
 import {
   clearAutomotiveBudgetDraft,
@@ -88,6 +99,10 @@ export default function AutomotiveCalculator() {
   const [selectedMaterialId, setSelectedMaterialId] = useState(
     restoredDraft.current?.selectedMaterialId ?? '',
   );
+  /** false = orçamento só de serviço: sem material, cobra a mão de obra. */
+  const [includeMaterial, setIncludeMaterial] = useState(
+    restoredDraft.current?.includeMaterial ?? true,
+  );
   const [customPricePerM2, setCustomPricePerM2] = useState<number | null>(
     restoredDraft.current?.customPricePerM2 ?? null,
   );
@@ -101,9 +116,6 @@ export default function AutomotiveCalculator() {
   );
   const [selectedRollLength, setSelectedRollLength] = useState<number | null>(
     restoredDraft.current?.selectedRollLength ?? null,
-  );
-  const [materialExpanded, setMaterialExpanded] = useState(
-    !restoredDraft.current?.selectedMaterialId,
   );
   const [lineItems, setLineItems] = useState<BudgetLineItem[]>(
     restoredDraft.current?.lineItems ?? [],
@@ -126,16 +138,22 @@ export default function AutomotiveCalculator() {
 
   const isAdmin = databaseService.getCachedUser()?.isAdmin ?? false;
 
+  const [materialsLoading, setMaterialsLoading] = useState(true);
+  const [materialsLoadError, setMaterialsLoadError] = useState(false);
+
   useEffect(() => {
     Promise.all([
       databaseService.getVehicles(),
       databaseService.getMaterials(),
       databaseService.getFinancialSettings(),
-    ]).then(([v, m, s]) => {
-      setVehicles(v);
-      setMaterials(m);
-      setSettings(s);
-    });
+    ])
+      .then(([v, m, s]) => {
+        setVehicles(v);
+        setMaterials(m);
+        setSettings(s);
+      })
+      .catch(() => setMaterialsLoadError(true))
+      .finally(() => setMaterialsLoading(false));
   }, []);
 
   // Filter options for 3-level select
@@ -214,14 +232,18 @@ export default function AutomotiveCalculator() {
     );
   };
 
-  const prevMaterialIdRef = useRef(selectedMaterialId);
-  useEffect(() => {
-    if (!selectedMaterialId) setMaterialExpanded(true);
-    prevMaterialIdRef.current = selectedMaterialId;
-  }, [selectedMaterialId]);
-
   const selectedMaterial = materials.find(m => m.id === selectedMaterialId);
   const isRecommended = selectedMaterial?.recommendedFor.includes('Automotivo');
+  /** Material que entra no cálculo: nenhum quando o orçamento é só de serviço. */
+  const activeMaterialId = includeMaterial ? selectedMaterialId : '';
+  const activeMaterial = includeMaterial ? selectedMaterial : undefined;
+
+  const handleSupplyModeChange = (next: boolean) => {
+    if (next === includeMaterial) return;
+    setIncludeMaterial(next);
+    // O valor ajustado valia para o outro modo (com/sem material).
+    setCustomTotalPrice(null);
+  };
 
   useEffect(() => {
     if (isRestoringDraftRef.current) return;
@@ -237,11 +259,11 @@ export default function AutomotiveCalculator() {
 
   const rollDimensions = useMemo(
     () =>
-      getMaterialRollDimensions(selectedMaterial, {
+      getMaterialRollDimensions(activeMaterial, {
         width: selectedRollWidth ?? undefined,
         length: selectedRollLength ?? undefined,
       }),
-    [selectedMaterial, selectedRollWidth, selectedRollLength],
+    [activeMaterial, selectedRollWidth, selectedRollLength],
   );
 
   const nestingPartsPerVehicle = useMemo((): NestingPartInput[] => {
@@ -282,8 +304,8 @@ export default function AutomotiveCalculator() {
     const totalDifficulty = pieces.reduce((acc, p) => acc + p.difficulty, 0);
     const estimatedHours = totalDifficulty * 0.75 * vehicleQuantity;
 
-    const material = materials.find(m => m.id === selectedMaterialId);
-    const pricePerM2 = customPricePerM2 ?? (material?.pricePerM2 || 0);
+    const material = materials.find(m => m.id === activeMaterialId);
+    const pricePerM2 = material ? customPricePerM2 ?? (material.pricePerM2 || 0) : 0;
 
     let usedLength = 0;
     let rollAreaM2 = 0;
@@ -336,7 +358,7 @@ export default function AutomotiveCalculator() {
     vehicleQuantity,
     nestingPartsPerVehicle,
     rollDimensions,
-    selectedMaterialId,
+    activeMaterialId,
     customPricePerM2,
     customTotalPrice,
     materials,
@@ -346,9 +368,11 @@ export default function AutomotiveCalculator() {
   const getItemValidationMessage = useCallback((): string | null => {
     if (!selectedVehicleId) return 'Selecione fabricante, modelo e ano do veículo.';
     if (selectedPieces.length === 0) return 'Selecione ao menos uma peça para o orçamento.';
-    if (!selectedMaterialId) return 'Selecione o material antes de salvar ou gerar o PDF.';
+    if (includeMaterial && !selectedMaterialId) {
+      return 'Selecione o material ou marque "Só serviço" antes de salvar ou gerar o PDF.';
+    }
     return null;
-  }, [selectedVehicleId, selectedPieces.length, selectedMaterialId]);
+  }, [selectedVehicleId, selectedPieces.length, includeMaterial, selectedMaterialId]);
 
   const editorEmpty = !selectedVehicleId && !selectedMaterialId;
 
@@ -361,8 +385,8 @@ export default function AutomotiveCalculator() {
       vehicleId: selectedVehicleId,
       vehicleQuantity: vehicleQuantity > 1 ? vehicleQuantity : undefined,
       items: selectedPieces.map((p) => ({ partId: p, quantity: 1 })),
-      materialId: selectedMaterialId,
-      customPricePerM2: customPricePerM2 || undefined,
+      materialId: activeMaterialId,
+      customPricePerM2: (activeMaterialId && customPricePerM2) || undefined,
       rollsNeeded: totals.rollsNeeded > 1 ? totals.rollsNeeded : undefined,
       totalHours: totals.hours,
       totalMaterialMeters: totals.usedLength,
@@ -379,6 +403,7 @@ export default function AutomotiveCalculator() {
         budgetType,
         selectedPieces,
         selectedMaterialId,
+        includeMaterial,
         customPricePerM2,
         customTotalPrice,
         selectedRollWidth,
@@ -392,6 +417,8 @@ export default function AutomotiveCalculator() {
     vehicleQuantity,
     selectedPieces,
     selectedMaterialId,
+    activeMaterialId,
+    includeMaterial,
     customPricePerM2,
     customTotalPrice,
     totals,
@@ -457,6 +484,7 @@ export default function AutomotiveCalculator() {
         budgetType,
         selectedPieces: [...selectedPieces].sort(),
         selectedMaterialId,
+        includeMaterial,
         customPricePerM2,
         customTotalPrice,
         selectedRollWidth,
@@ -472,6 +500,7 @@ export default function AutomotiveCalculator() {
       budgetType,
       selectedPieces,
       selectedMaterialId,
+      includeMaterial,
       customPricePerM2,
       customTotalPrice,
       selectedRollWidth,
@@ -506,7 +535,9 @@ export default function AutomotiveCalculator() {
           }
           return null;
         case 2:
-          if (!selectedMaterialId) return 'Selecione o material para continuar.';
+          if (includeMaterial && !selectedMaterialId) {
+            return 'Selecione o material ou marque "Só serviço" para continuar.';
+          }
           return null;
         default:
           return getExportValidationMessage();
@@ -517,6 +548,7 @@ export default function AutomotiveCalculator() {
       selectedVehicleId,
       selectedPieces.length,
       budgetType,
+      includeMaterial,
       selectedMaterialId,
       getExportValidationMessage,
       lineItems.length,
@@ -577,6 +609,7 @@ export default function AutomotiveCalculator() {
     setBudgetType(editor.budgetType ?? 'Completo');
     setSelectedPieces(editor.selectedPieces ?? []);
     setSelectedMaterialId(editor.selectedMaterialId ?? '');
+    setIncludeMaterial(editor.includeMaterial ?? true);
     setCustomPricePerM2(editor.customPricePerM2 ?? null);
     setCustomTotalPrice(editor.customTotalPrice ?? null);
     setSelectedRollWidth(editor.selectedRollWidth ?? null);
@@ -595,25 +628,21 @@ export default function AutomotiveCalculator() {
     return [
       {
         id: 'cliente',
-        label: 'Informe o cliente e selecione o veículo',
         shortLabel: 'Cliente',
         complete: Boolean(customerName.trim() && (selectedVehicleId || onlySavedItems)),
       },
       {
         id: 'pecas',
-        label: 'Escolha completo ou parcial e selecione as peças',
         shortLabel: 'Peças',
         complete: selectedPieces.length > 0 || onlySavedItems,
       },
       {
         id: 'material',
-        label: 'Selecione o material e o rolo',
         shortLabel: 'Material',
-        complete: Boolean(selectedMaterialId) || onlySavedItems,
+        complete: !includeMaterial || Boolean(selectedMaterialId) || onlySavedItems,
       },
       {
         id: 'resumo',
-        label: 'Revise valores e salve o orçamento',
         shortLabel: 'Revisar',
         complete: canExportBudget,
       },
@@ -622,6 +651,7 @@ export default function AutomotiveCalculator() {
     customerName,
     selectedVehicleId,
     selectedPieces.length,
+    includeMaterial,
     selectedMaterialId,
     canExportBudget,
     lineItems.length,
@@ -631,8 +661,6 @@ export default function AutomotiveCalculator() {
   const wizard = useBudgetWizard(flowSteps, restoredDraft.current?.activeStep ?? 0);
 
   const materialContext = useMemo(() => ({ mode: 'automotive' as const }), []);
-
-  const isMaterialStepActive = wizard.activeStep === 2;
 
   const tryGoNext = useCallback(() => {
     if (document.activeElement instanceof HTMLElement) {
@@ -644,7 +672,10 @@ export default function AutomotiveCalculator() {
       return;
     }
     wizard.goNext();
-  }, [getStepValidationMessage, wizard, showNotice]);
+    // Dependências pelos campos estáveis, não pelo objeto `wizard` (novo a cada render):
+    // com `wizard`, a barra inferior (wizardNavBar) mudava a cada render e o
+    // MobileBottomExtras entrava em loop de setState.
+  }, [getStepValidationMessage, wizard.activeStep, wizard.goNext, showNotice]);
 
   const tryGoToStep = useCallback(
     (index: number) => {
@@ -668,7 +699,7 @@ export default function AutomotiveCalculator() {
       }
       wizard.goToStep(index);
     },
-    [getStepValidationMessage, wizard, showNotice],
+    [getStepValidationMessage, wizard.activeStep, wizard.goToStep, showNotice],
   );
 
   useBudgetDraftPersistence(
@@ -683,6 +714,7 @@ export default function AutomotiveCalculator() {
       budgetType,
       selectedPieces,
       selectedMaterialId,
+      includeMaterial,
       customPricePerM2,
       customTotalPrice,
       selectedRollWidth,
@@ -731,14 +763,36 @@ export default function AutomotiveCalculator() {
 
   useMobileBottomExtras(wizardNavBar);
 
+  const completeItemsCount = allLineItems.length;
+  const wastePercent = Math.round((ROLL_WASTE_FACTOR - 1) * 100);
+
+  const currentValueLabel =
+    lineItems.length > 0 ? 'Valor deste veículo' : includeMaterial ? 'Total sugerido' : 'Valor do serviço';
+
+  const sideSummaryRows = [
+    { label: 'Cliente', value: customerName.trim() || '—' },
+    {
+      label: 'Veículo',
+      value: selectedVehicle
+        ? `${selectedVehicle.make} ${selectedVehicle.model}${vehicleQuantity > 1 ? ` · ${vehicleQuantity}×` : ''}`
+        : '—',
+    },
+    {
+      label: 'Peças',
+      value: selectedPieces.length > 0 ? `${selectedPieces.length} · ${budgetType.toLowerCase()}` : '—',
+    },
+    {
+      label: 'Material',
+      value: !includeMaterial ? 'Só serviço' : selectedMaterial ? selectedMaterial.name : '—',
+    },
+    { label: 'Mão de obra', value: totals.hours > 0 ? `${formatNumber(totals.hours, 1)} h` : '—' },
+  ];
+
   return (
-    <div className="space-y-4 lg:space-y-8 w-full pb-4 lg:pb-20">
+    <div className="w-full space-y-6">
       <BudgetNotice notice={notice} onDismiss={clearNotice} accent="indigo" />
       <div className="hidden lg:block">
-        <PageHeader
-          title="Automotivo"
-          description="Monte orçamentos com veículos e materiais do catálogo"
-        />
+        <PageHeader title="Automotivo" />
       </div>
 
       <BudgetFlowStepper
@@ -749,569 +803,518 @@ export default function AutomotiveCalculator() {
         accent="indigo"
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-8 lg:items-start">
-        <div
-          className={cn(
-            'space-y-6 lg:col-span-2',
-            wizard.activeStep === 2 ? 'order-2 lg:order-none' : 'order-1',
-          )}
-        >
-          <section
-            className={cn(
-              mobileStepPanelClass('indigo', wizard.stepPanelClass(0)),
-              'space-y-6 shadow-sm',
-            )}
-          >
-            <BudgetMobileStepHeader
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 lg:items-start">
+        <div className="min-w-0 space-y-6 lg:col-span-2">
+          {/* Etapa 1 — cliente e veículo */}
+          <Card className={wizard.stepPanelClass(0)}>
+            <StepCardHeader
               step={1}
               title="Cliente e veículo"
-              description="Quem é o cliente e qual carro será envelopado?"
-              accent="indigo"
             />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 lg:gap-6">
-              <div className="space-y-2">
-                <label className={mobileFieldLabel}>Cliente</label>
+            <CardBody className="space-y-5 p-4 sm:p-5">
+              <Field label="Cliente" htmlFor="auto-customer">
                 <div className="relative">
-                  <input 
-                    type="text" 
+                  <Search
+                    size={16}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
+                  />
+                  <input
+                    id="auto-customer"
+                    type="text"
                     value={customerName}
                     onChange={(e) => setCustomerName(e.target.value)}
                     placeholder="Nome do cliente"
-                    className={cn(mobileFieldInput, 'focus:ring-indigo-500 pr-11')}
+                    autoComplete="off"
+                    className={cn(inputClass, 'pl-9')}
                   />
-                  <Search size={18} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none" />
                 </div>
+              </Field>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <Field label="Fabricante" htmlFor="auto-make">
+                  <Select
+                    id="auto-make"
+                    value={selectedMake}
+                    title={selectedMake || undefined}
+                    onChange={(e) => {
+                      setSelectedMake(e.target.value);
+                      setSelectedModel('');
+                      setSelectedYear('');
+                    }}
+                  >
+                    <option value="">Selecione…</option>
+                    {makes.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Modelo" htmlFor="auto-model">
+                  <Select
+                    id="auto-model"
+                    value={selectedModel}
+                    title={selectedModel || undefined}
+                    disabled={!selectedMake}
+                    onChange={(e) => {
+                      setSelectedModel(e.target.value);
+                      setSelectedYear('');
+                    }}
+                  >
+                    <option value="">{selectedMake ? 'Selecione…' : 'Escolha o fabricante'}</option>
+                    {models.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Ano" htmlFor="auto-year">
+                  <Select
+                    id="auto-year"
+                    value={selectedYear}
+                    title={selectedYear || undefined}
+                    disabled={!selectedModel}
+                    onChange={(e) => setSelectedYear(e.target.value)}
+                  >
+                    <option value="">{selectedModel ? 'Selecione…' : 'Escolha o modelo'}</option>
+                    {years.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
               </div>
-              <div className="space-y-3">
-                <label className={mobileFieldLabel}>Veículo</label>
-                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 sm:gap-3">
-                  <div className="relative min-w-0">
-                    <select 
-                      value={selectedMake}
-                      title={selectedMake || undefined}
-                      onChange={(e) => {
-                        setSelectedMake(e.target.value);
-                        setSelectedModel('');
-                        setSelectedYear('');
-                      }}
-                      className={cn(mobileSelectInput, 'focus:ring-indigo-500 sm:text-sm')}
-                    >
-                      <option value="">Marca</option>
-                      {makes.map(m => <option key={m} value={m}>{m}</option>)}
-                    </select>
-                    <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none" />
-                  </div>
-                  <div className="relative min-w-0">
-                    <select 
-                      value={selectedModel}
-                      title={selectedModel || undefined}
-                      disabled={!selectedMake}
-                      onChange={(e) => {
-                        setSelectedModel(e.target.value);
-                        setSelectedYear('');
-                      }}
-                      className={cn(mobileSelectInput, 'focus:ring-indigo-500 sm:text-sm disabled:opacity-30')}
-                    >
-                      <option value="">Modelo</option>
-                      {models.map(m => <option key={m} value={m}>{m}</option>)}
-                    </select>
-                    <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none" />
-                  </div>
-                  <div className="relative min-w-0">
-                    <select 
-                      value={selectedYear}
-                      title={selectedYear || undefined}
-                      disabled={!selectedModel}
-                      onChange={(e) => setSelectedYear(e.target.value)}
-                      className={cn(mobileSelectInput, 'focus:ring-indigo-500 sm:text-sm disabled:opacity-30')}
-                    >
-                      <option value="">Ano</option>
-                      {years.map(y => <option key={y} value={y}>{y}</option>)}
-                    </select>
-                    <ChevronDown size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none" />
-                  </div>
-                </div>
-              </div>
+
               {selectedVehicleId && (
-                <div className="space-y-2 md:col-span-2">
-                  <label className={mobileFieldLabel}>Quantidade de veículos</label>
-                  <div className="flex items-center gap-2 w-full sm:max-w-xs">
-                    <button
-                      type="button"
-                      onClick={() => setVehicleQuantity((current) => Math.max(1, current - 1))}
-                      disabled={vehicleQuantity <= 1}
-                      className={cn(
-                        mobileFieldInput,
-                        'min-h-11 min-w-11 w-11 shrink-0 text-center font-bold text-lg px-0 disabled:opacity-30',
-                      )}
-                      aria-label="Diminuir quantidade"
+                <div className="grid grid-cols-1 gap-5 border-t border-slate-800/80 pt-5 sm:grid-cols-[minmax(0,1fr)_auto]">
+                  <div className="min-w-0">
+                    <p className={labelClass} id="auto-budget-type-label">
+                      Tipo de orçamento
+                    </p>
+                    <div
+                      role="radiogroup"
+                      aria-labelledby="auto-budget-type-label"
+                      className="grid grid-cols-2 gap-2"
                     >
-                      −
-                    </button>
-                    <input
-                      type="number"
-                      min={1}
-                      max={999}
-                      value={vehicleQuantity}
-                      onChange={(e) => {
-                        const parsed = parseInt(e.target.value, 10);
-                        if (!Number.isFinite(parsed)) {
-                          setVehicleQuantity(1);
-                          return;
+                      <BudgetTypeOption
+                        selected={budgetType === 'Completo'}
+                        onSelect={() => handleBudgetType('Completo')}
+                        icon={<Car />}
+                        title="Completo"
+                        description={
+                          budgetType === 'Completo'
+                            ? `${selectedPieces.length} ${selectedPieces.length === 1 ? 'peça' : 'peças'} com medida`
+                            : 'Todas as peças com medida'
                         }
-                        setVehicleQuantity(Math.max(1, Math.min(999, parsed)));
-                      }}
-                      className={cn(mobileFieldInput, 'flex-1 min-w-0 text-center font-mono font-bold')}
-                      aria-label="Quantidade de veículos"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setVehicleQuantity((current) => Math.min(999, current + 1))}
-                      disabled={vehicleQuantity >= 999}
-                      className={cn(
-                        mobileFieldInput,
-                        'min-h-11 min-w-11 w-11 shrink-0 text-center font-bold text-lg px-0 disabled:opacity-30',
-                      )}
-                      aria-label="Aumentar quantidade"
-                    >
-                      +
-                    </button>
+                      />
+                      <BudgetTypeOption
+                        selected={budgetType === 'Parcial'}
+                        onSelect={() => handleBudgetType('Parcial')}
+                        icon={<ListChecks />}
+                        title="Parcial"
+                        description="Escolha as peças"
+                      />
+                    </div>
+                    {!isComplete && (
+                      <p className="mt-2 flex items-start gap-1.5 text-xs text-amber-300/90">
+                        <Info size={14} className="mt-px shrink-0" />
+                        Algumas medidas deste veículo estão incompletas no cadastro.
+                      </p>
+                    )}
                   </div>
-                  <p className="text-[10px] text-slate-500 italic leading-snug">
-                    Repete o mesmo modelo e as mesmas peças no orçamento (ex.: frota com 20 unidades).
-                  </p>
+
+                  <div>
+                    <Label htmlFor="auto-vehicle-qty">Quantidade de veículos</Label>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="secondary"
+                        size="icon"
+                        onClick={() => setVehicleQuantity((current) => Math.max(1, current - 1))}
+                        disabled={vehicleQuantity <= 1}
+                        aria-label="Diminuir quantidade"
+                        className="shrink-0 max-lg:size-11"
+                      >
+                        <Minus />
+                      </Button>
+                      <input
+                        id="auto-vehicle-qty"
+                        type="number"
+                        min={1}
+                        max={999}
+                        value={vehicleQuantity}
+                        onChange={(e) => {
+                          const parsed = parseInt(e.target.value, 10);
+                          if (!Number.isFinite(parsed)) {
+                            setVehicleQuantity(1);
+                            return;
+                          }
+                          setVehicleQuantity(Math.max(1, Math.min(999, parsed)));
+                        }}
+                        className={cn(
+                          inputClass,
+                          'w-full min-w-0 text-center font-medium tabular-nums sm:w-20 max-lg:h-11',
+                          '[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none',
+                        )}
+                        aria-label="Quantidade de veículos"
+                      />
+                      <Button
+                        variant="secondary"
+                        size="icon"
+                        onClick={() => setVehicleQuantity((current) => Math.min(999, current + 1))}
+                        disabled={vehicleQuantity >= 999}
+                        aria-label="Aumentar quantidade"
+                        className="shrink-0 max-lg:size-11"
+                      >
+                        <Plus />
+                      </Button>
+                    </div>
+                    <p className={cn(hintClass, 'sm:max-w-52')}>
+                      Repete o mesmo modelo e as mesmas peças (ex.: frota com 20 unidades).
+                    </p>
+                  </div>
                 </div>
               )}
-              <div className="space-y-2 md:col-span-2">
-                <label className={mobileFieldLabel}>Descrição / Observações (opcional)</label>
-                <textarea
+
+              <Field label="Observações (opcional)" htmlFor="auto-description">
+                <Textarea
+                  id="auto-description"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Detalhes do serviço, condições combinadas, observações para o cliente..."
-                  rows={6}
-                  className={cn(mobileFieldInput, 'h-auto py-2.5 resize-y focus:ring-indigo-500')}
+                  placeholder="Detalhes do serviço, condições combinadas, observações para o cliente…"
+                  rows={4}
                 />
-              </div>
-            </div>
+              </Field>
+            </CardBody>
+          </Card>
 
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:gap-4 pt-4 border-t border-slate-800/80">
-               <button
-                  type="button"
-                  disabled={!selectedVehicleId}
-                  onClick={() => handleBudgetType('Completo')}
-                  className={cn(
-                    "w-full sm:flex-1 min-h-[4.5rem] sm:min-h-0 sm:p-4 p-4 rounded-2xl border font-bold text-xs transition-all flex flex-col sm:flex-row items-center justify-center gap-2 uppercase tracking-widest active:scale-[0.98]",
-                    budgetType === 'Completo' ? "bg-indigo-600/15 border-indigo-500/60 text-indigo-300 shadow-lg shadow-indigo-900/25 ring-1 ring-indigo-500/20" : "bg-slate-950/80 border-slate-800 text-slate-500",
-                    !selectedVehicleId && "opacity-30 cursor-not-allowed",
-                  )}
-               >
-                 <Car size={20} className="shrink-0" /> Completo
-                 {!isComplete && selectedVehicleId && (
-                   <Info size={12} className="ml-1" title="Algumas medidas do veículo estão incompletas no cadastro" />
-                 )}
-               </button>
-               <button
-                  type="button"
-                  disabled={!selectedVehicleId}
-                  onClick={() => handleBudgetType('Parcial')}
-                  className={cn(
-                    "w-full sm:flex-1 min-h-[4.5rem] sm:min-h-0 sm:p-4 p-4 rounded-2xl border font-bold text-xs transition-all flex flex-col sm:flex-row items-center justify-center gap-2 uppercase tracking-widest active:scale-[0.98]",
-                    budgetType === 'Parcial' ? "bg-indigo-600/15 border-indigo-500/60 text-indigo-300 shadow-lg shadow-indigo-900/25 ring-1 ring-indigo-500/20" : "bg-slate-950/80 border-slate-800 text-slate-500",
-                    !selectedVehicleId && "opacity-30 cursor-not-allowed",
-                  )}
-               >
-                 <History size={20} className="shrink-0" /> Parcial
-               </button>
-            </div>
-          </section>
-
-          <section
-            className={cn(
-              mobileStepPanelClass('indigo', wizard.stepPanelClass(1)),
-              budgetType === 'Completo' && 'lg:hidden',
-              'space-y-5',
-            )}
-          >
-            <BudgetMobileStepHeader
+          {/* Etapa 2 — peças */}
+          <Card className={wizard.stepPanelClass(1)}>
+            <StepCardHeader
               step={2}
               title="Peças do orçamento"
-              description={
-                budgetType === 'Parcial'
-                  ? 'Toque nas peças que entram neste orçamento.'
-                  : 'Confira o que foi incluído automaticamente.'
+              actions={
+                budgetType === 'Parcial' && selectedVehicle && partialPartsList.length > 0 ? (
+                  <Badge tone={selectedPieces.length > 0 ? 'brand' : 'neutral'} className="tabular-nums">
+                    {selectedPieces.length} {selectedPieces.length === 1 ? 'selecionada' : 'selecionadas'}
+                  </Badge>
+                ) : undefined
               }
-              accent="indigo"
             />
+            <CardBody className="space-y-4 p-4 sm:p-5">
+              {budgetType === 'Parcial' && selectedVehicle && (
+                <>
+                  {missingMeasurementParts.length > 0 && (
+                    <Alert
+                      tone="warning"
+                      title={`${missingMeasurementParts.length} ${
+                        missingMeasurementParts.length > 1 ? 'peças' : 'peça'
+                      } sem medida neste veículo`}
+                    >
+                      <p>
+                        {isAdmin
+                          ? 'Cadastre na base de veículos ou importe a planilha para incluir no orçamento.'
+                          : 'Estas peças não podem ser incluídas no orçamento para este veículo.'}
+                      </p>
+                      <ul className="mt-2 flex flex-wrap gap-1.5">
+                        {missingMeasurementParts.map((part) => (
+                          <li key={part.id}>
+                            <Badge tone="warning">{part.name}</Badge>
+                          </li>
+                        ))}
+                      </ul>
+                    </Alert>
+                  )}
 
-            {budgetType === 'Parcial' && selectedVehicle && (
-              <>
-                <div>
-                  <h3 className="text-xs font-mono uppercase tracking-widest text-slate-500">
-                    Seleção parcial
-                  </h3>
-                  <p className="text-[10px] text-slate-600 mt-1 italic">
-                    Peças cadastradas para este veículo — só é possível orçar as que têm medida preenchida.
-                  </p>
-                </div>
-
-                {missingMeasurementParts.length > 0 && (
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-2">
-                    <div className="flex items-start gap-2">
-                      <AlertTriangle className="text-amber-400 shrink-0 mt-0.5" size={16} />
-                      <div>
-                        <p className="text-xs font-bold text-amber-200">
-                          {missingMeasurementParts.length} peça
-                          {missingMeasurementParts.length > 1 ? 's' : ''} sem medida neste veículo
-                        </p>
-                        <p className="text-[10px] text-amber-200/70 mt-1">
-                          {isAdmin
-                            ? 'Cadastre na base de veículos ou importe a planilha para incluir no orçamento.'
-                            : 'Estas peças não podem ser incluídas no orçamento para este veículo.'}
-                        </p>
-                      </div>
+                  {partialPartsList.length === 0 ? (
+                    <Alert tone="warning">
+                      {isAdmin
+                        ? 'Este veículo ainda não tem peças cadastradas. Adicione na base de veículos antes de montar o orçamento.'
+                        : 'Este veículo ainda não tem peças com medida cadastradas.'}
+                    </Alert>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
+                      {partialPartsList.map((part) => {
+                        const isSelected = selectedPieces.includes(part.id);
+                        const canSelect = part.hasMeasurement;
+                        return (
+                          <button
+                            key={part.id}
+                            type="button"
+                            role="checkbox"
+                            aria-checked={isSelected}
+                            disabled={!canSelect}
+                            onClick={() => togglePiece(part.id)}
+                            className={cn(
+                              'flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2.5 text-left text-sm transition-colors',
+                              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500',
+                              !canSelect && 'cursor-not-allowed border-slate-800 bg-slate-950/30 text-slate-500',
+                              canSelect && isSelected && 'border-brand-500/50 bg-brand-500/10 text-white',
+                              canSelect &&
+                                !isSelected &&
+                                'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700 hover:bg-slate-800/40',
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                'grid size-[18px] shrink-0 place-items-center rounded border',
+                                isSelected && canSelect
+                                  ? 'border-brand-500 bg-brand-600 text-white'
+                                  : 'border-slate-600 bg-slate-950',
+                                !canSelect && 'border-slate-700 opacity-60',
+                              )}
+                              aria-hidden
+                            >
+                              {isSelected && canSelect && <Check size={12} strokeWidth={3} />}
+                            </span>
+                            <span className="min-w-0 flex-1 leading-snug">{part.name}</span>
+                            {!canSelect && <span className="shrink-0 text-xs text-amber-400/90">Sem medida</span>}
+                          </button>
+                        );
+                      })}
                     </div>
-                    <ul className="flex flex-wrap gap-1.5 pl-6">
-                      {missingMeasurementParts.map((part) => (
-                        <li
-                          key={part.id}
-                          className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-amber-950/50 border border-amber-500/25 text-amber-300"
-                        >
-                          {part.name}
+                  )}
+                </>
+              )}
+
+              {budgetType === 'Completo' && selectedVehicle && (
+                <>
+                  <div className="flex items-start gap-3 rounded-lg border border-brand-500/25 bg-brand-500/[0.06] px-4 py-3">
+                    <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-brand-400" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-white">Orçamento completo</p>
+                      <p className="mt-0.5 text-sm text-slate-400">
+                        {selectedPieces.length} {selectedPieces.length === 1 ? 'peça' : 'peças'} com medida
+                        incluídas automaticamente.
+                      </p>
+                    </div>
+                    <Button variant="link" size="sm" onClick={() => handleBudgetType('Parcial')} className="shrink-0">
+                      Escolher as peças
+                    </Button>
+                  </div>
+                  {selectedPieces.length > 0 && (
+                    <ul className="flex flex-wrap gap-1.5">
+                      {selectedPieces.map((id) => (
+                        <li key={id}>
+                          <Badge>{getPartInfo(id, selectedVehicle).name}</Badge>
                         </li>
                       ))}
                     </ul>
-                  </div>
-                )}
-
-                {partialPartsList.length === 0 ? (
-                  <p className="text-sm text-amber-200/80 italic rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3">
-                    {isAdmin
-                      ? 'Este veículo ainda não tem peças cadastradas. Adicione na base de veículos antes de montar o orçamento.'
-                      : 'Este veículo ainda não tem peças com medida cadastradas.'}
-                  </p>
-                ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3">
-                  {partialPartsList.map((part) => {
-                    const isSelected = selectedPieces.includes(part.id);
-                    const canSelect = part.hasMeasurement;
-                    return (
-                      <button
-                        key={part.id}
-                        type="button"
-                        disabled={!canSelect}
-                        onClick={() => togglePiece(part.id)}
-                        className={cn(
-                          'p-4 rounded-2xl border transition-all text-left group flex flex-col gap-2 min-h-[5rem] active:scale-[0.98]',
-                          !canSelect &&
-                            'bg-slate-950/80 border-amber-500/30 text-amber-200/60 cursor-not-allowed opacity-80',
-                          canSelect &&
-                            isSelected &&
-                            'bg-indigo-600/10 border-indigo-500/50 text-indigo-200',
-                          canSelect &&
-                            !isSelected &&
-                            'bg-slate-950 border-slate-800 text-slate-500 hover:border-slate-700',
-                        )}
-                      >
-                        <div className="flex items-start justify-between gap-1 w-full">
-                          <span className="text-[11px] font-bold uppercase tracking-tight leading-tight">
-                            {part.name}
-                          </span>
-                          {canSelect && isSelected && (
-                            <Zap size={12} className="text-indigo-400 fill-indigo-400 shrink-0" />
-                          )}
-                        </div>
-                        {!canSelect && (
-                          <span className="text-[9px] font-mono uppercase tracking-wider text-amber-400/90">
-                            Sem medida
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-                )}
-              </>
-            )}
-
-            {budgetType === 'Completo' && selectedVehicleId && (
-              <div className="rounded-2xl border border-indigo-500/30 bg-indigo-600/10 px-5 py-5 space-y-2 lg:hidden">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-600/20 flex items-center justify-center shrink-0">
-                    <Zap size={18} className="text-indigo-400" />
-                  </div>
-                  <p className="text-base font-bold text-indigo-100">Orçamento completo</p>
-                </div>
-                <p className="text-sm text-indigo-200/80 pl-[3.25rem]">
-                  {selectedPieces.length} peças com medida incluídas automaticamente.
-                </p>
-              </div>
-            )}
-
-            {!selectedVehicleId && (
-              <p className="text-sm text-slate-500 italic lg:hidden">
-                Volte à etapa anterior e selecione um veículo.
-              </p>
-            )}
-          </section>
-
-          {selectedVehicleId && selectedMaterialId && nestingPartsPerVehicle.length > 0 && (
-            <div className={cn(wizard.stepPanelClass(3))}>
-              {rollDimensions ? (
-                <RollNestingPreview
-                  rollWidth={rollDimensions.width}
-                  rollLength={rollDimensions.length}
-                  parts={nestingPartsPerVehicle}
-                  vehicleQuantity={vehicleQuantity}
-                  materialLabel={selectedMaterial?.name}
-                />
-              ) : (
-                <section className="bg-slate-900/50 border border-amber-500/20 rounded-2xl p-6 flex gap-4 items-start">
-                  <AlertTriangle className="text-amber-500 shrink-0 mt-0.5" size={20} />
-                  <div>
-                    <h3 className="text-sm font-bold text-amber-200">Dimensões do rolo não disponíveis</h3>
-                    <p className="text-xs text-amber-200/70 mt-1">
-                      Este material não possui largura e comprimento do rolo cadastrados. Reimporte a planilha
-                      &quot;Materiais e aplicações.xlsx&quot; com as colunas &quot;Larguras Disponíveis (m)&quot; e
-                      &quot;Comprimento do Rolo (m)&quot; para visualizar o encaixe das peças.
-                    </p>
-                  </div>
-                </section>
+                  )}
+                </>
               )}
-            </div>
-          )}
 
-          <div className={cn(wizard.stepPanelClass(3))}>
-            <BudgetCuttingPlan
-              lineItems={allLineItems}
-              materials={materials}
-              vehicles={vehicles}
-              accent="indigo"
-            />
-          </div>
-        </div>
+              {!selectedVehicleId && (
+                <p className="text-sm text-slate-500">Volte à etapa anterior e selecione um veículo.</p>
+              )}
+            </CardBody>
+          </Card>
 
-        <div
-          className={cn(
-            'space-y-6',
-            wizard.activeStep === 2 ? 'order-1 lg:order-none' : 'order-2',
-          )}
-        >
+          {/* Etapa 3 — material ou só serviço */}
           <BudgetCollapsibleMaterialPanel
             accent="indigo"
             step={3}
-            title="Material"
-            description="Escolha o vinil e as dimensões do rolo."
-            panelClassName={cn(
-              mobileStepPanelClass('indigo', wizard.stepPanelClass(2)),
-              'lg:bg-slate-900 lg:border-indigo-500/30 lg:shadow-2xl lg:shadow-indigo-900/20',
-            )}
-            selectedMaterial={selectedMaterial}
-            alwaysExpanded={isMaterialStepActive}
-            isExpanded={materialExpanded}
-            onToggle={() => setMaterialExpanded((v) => !v)}
+            title={includeMaterial ? 'Material' : 'Só serviço'}
+            panelClassName={mobileStepPanelClass('indigo', wizard.stepPanelClass(2))}
+            selectedMaterial={activeMaterial}
+            alwaysExpanded
+            isExpanded
+            onToggle={() => {}}
           >
-              <MaterialCascadeSelect
-                materials={materials}
-                context={materialContext}
-                selectedMaterialId={selectedMaterialId}
-                onSelectMaterialId={setSelectedMaterialId}
-                onSelectionChange={() => {
-                  setCustomPricePerM2(null);
-                  setCustomTotalPrice(null);
-                }}
-                accent="indigo"
+            <SupplyModeSelect includeMaterial={includeMaterial} onChange={handleSupplyModeChange} />
+
+            {!includeMaterial ? (
+              <ServicePriceField
+                id="auto-service-price"
+                value={customTotalPrice}
+                suggested={totals.suggestedPrice}
+                hours={totals.hours}
+                onChange={setCustomTotalPrice}
               />
+            ) : (
+            <>
+            <MaterialCascadeSelect
+              materials={materials}
+              context={materialContext}
+              selectedMaterialId={selectedMaterialId}
+              onSelectMaterialId={setSelectedMaterialId}
+              onSelectionChange={() => {
+                setCustomPricePerM2(null);
+                setCustomTotalPrice(null);
+              }}
+              accent="indigo"
+              loading={materialsLoading}
+              loadError={
+                materialsLoadError
+                  ? 'Verifique sua conexão e recarregue a página para escolher o material.'
+                  : undefined
+              }
+            />
 
-              <MaterialRollDimensionSelect
-                material={selectedMaterial}
-                selectedWidth={selectedRollWidth}
-                selectedLength={selectedRollLength}
-                onSelectWidth={setSelectedRollWidth}
-                onSelectLength={setSelectedRollLength}
-                accent="indigo"
-              />
-
-              <div className="space-y-2">
-                <label className="text-[10px] uppercase font-mono text-slate-500 ml-1">Preço por m² (Override)</label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    value={customPricePerM2 ?? (selectedMaterial?.pricePerM2 || 0)}
-                    onChange={(e) => setCustomPricePerM2(parseFloat(e.target.value))}
-                    className="w-full h-10 bg-slate-950 border border-slate-800 rounded-lg px-3 text-base sm:text-sm text-white focus:ring-1 focus:ring-indigo-500 font-mono"
-                  />
-                  <Zap size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-indigo-500/50" />
-                </div>
-                {customPricePerM2 !== null && (
-                  <button
-                    onClick={() => setCustomPricePerM2(null)}
-                    className="text-[9px] text-indigo-400 underline hover:text-indigo-300 ml-1"
-                  >
-                    Restaurar preço do catálogo
-                  </button>
-                )}
-              </div>
-
-              {selectedMaterialId && selectedMaterial && (
-                <div className="pt-4 border-t border-slate-800 flex flex-col sm:flex-row gap-4">
-                  <div className="w-14 h-14 bg-slate-950 rounded-xl flex items-center justify-center border border-slate-800 shrink-0">
-                    <Package className="text-indigo-500" size={22} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex justify-between gap-2">
-                      <h4 className="font-bold text-white truncate">{selectedMaterial.name}</h4>
-                      <span
-                        className={cn(
-                          'px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0',
-                          isRecommended ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400',
-                        )}
-                      >
-                        {isRecommended ? 'Recomendado' : 'Atenção'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-400 mt-1 truncate">
-                      {selectedMaterial.brand} • {selectedMaterial.line}
-                    </p>
-                  </div>
-                </div>
-              )}
-          </BudgetCollapsibleMaterialPanel>
-
-          <section
-            id="budget-summary"
-            className={cn(
-              mobileStepPanelClass('indigo', wizard.stepPanelClass(3)),
-              'lg:bg-slate-900 lg:border-indigo-500/30 lg:shadow-2xl lg:shadow-indigo-900/20',
-            )}
-          >
-            <BudgetMobileStepHeader
-              step={4}
-              title="Revisar e salvar"
-              description="Confira valores antes de gerar o PDF."
+            <MaterialRollDimensionSelect
+              material={selectedMaterial}
+              selectedWidth={selectedRollWidth}
+              selectedLength={selectedRollLength}
+              onSelectWidth={setSelectedRollWidth}
+              onSelectLength={setSelectedRollLength}
               accent="indigo"
             />
-            <h3 className="hidden lg:flex text-lg font-bold text-white mb-6 items-center gap-2">
-              <LayoutDashboard className="text-indigo-500" size={20} />
-              Resumo do Orçamento
-            </h3>
 
-            <div className="space-y-6">
-              <div className="space-y-3">
-                  {vehicleQuantity > 1 && (
-                    <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-xs">
-                      <span className="text-slate-400 italic leading-snug">Quantidade de veículos</span>
-                      <span className="font-mono text-white font-bold shrink-0">{vehicleQuantity}×</span>
-                    </div>
-                  )}
-                  {totals.hasRollPricing ? (
-                    <>
-                      {vehicleQuantity > 1 && (
-                        <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-xs">
-                          <span className="text-slate-400 italic leading-snug">Comprimento por veículo</span>
-                          <span className="font-mono text-white shrink-0">{totals.usedLengthPerVehicle.toFixed(2)} m</span>
-                        </div>
-                      )}
-                      <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-xs">
-                        <span className="text-slate-400 italic leading-snug">
-                          {vehicleQuantity > 1 ? 'Comprimento total no rolo' : 'Comprimento usado no rolo'}
-                        </span>
-                        <span className="font-mono text-white shrink-0">{totals.usedLength.toFixed(2)} m</span>
-                      </div>
-                      {totals.rollsNeeded > 1 && (
-                        <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-xs">
-                          <span className="text-slate-400 italic leading-snug">Rolos necessários</span>
-                          <span className="font-mono text-amber-300 font-bold shrink-0">{totals.rollsNeeded}×</span>
-                        </div>
-                      )}
-                      <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-xs">
-                        <span className="text-slate-400 italic leading-snug">Área usada no rolo</span>
-                        <span className="font-mono text-white shrink-0">{totals.rollAreaM2.toFixed(2)} m²</span>
-                      </div>
-                      <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-xs">
-                        <span className="text-slate-400 italic leading-snug pr-0 sm:pr-4">
-                          Material faturado (usado + {Math.round((ROLL_WASTE_FACTOR - 1) * 100)}%)
-                        </span>
-                        <span className="font-mono text-indigo-300 font-bold shrink-0">{totals.materialM2.toFixed(2)} m²</span>
-                      </div>
-                    </>
-                  ) : selectedMaterialId && nestingPartsPerVehicle.length > 0 ? (
-                    <p className="text-[10px] text-amber-400/90 italic leading-snug">
-                      Cadastre largura e comprimento do rolo no material para calcular o consumo (usado + 15%).
-                    </p>
-                  ) : null}
-                  <div className="flex flex-col items-start gap-0.5 sm:flex-row sm:justify-between sm:items-center text-sm border-t border-slate-800/50 pt-2">
-                    <span className="text-slate-400 leading-snug">Prazos e Mão de Obra</span>
-                    <span className="font-mono text-indigo-400 font-bold shrink-0">{totals.hours.toFixed(1)} hrs</span>
+            <MaterialPricePerM2Field
+              id="auto-price-m2"
+              value={customPricePerM2}
+              catalogPrice={selectedMaterial?.pricePerM2 || 0}
+              onChange={setCustomPricePerM2}
+            />
+
+            {selectedMaterialId && selectedMaterial && (
+              <div className="flex items-start gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-slate-800/80 text-slate-300">
+                  <Package size={18} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="truncate text-sm font-semibold text-white">{selectedMaterial.name}</p>
+                    <Badge tone={isRecommended ? 'success' : 'warning'} dot>
+                      {isRecommended ? 'Recomendado' : 'Não indicado'}
+                    </Badge>
                   </div>
+                  <p className="mt-0.5 truncate text-xs text-slate-400">
+                    {selectedMaterial.brand} · {selectedMaterial.line}
+                  </p>
+                  {!isRecommended && (
+                    <p className="mt-1.5 text-xs text-amber-300/90">
+                      No catálogo, este material não está indicado para automotivo.
+                    </p>
+                  )}
+                </div>
               </div>
+            )}
+            </>
+            )}
+          </BudgetCollapsibleMaterialPanel>
 
-              {!isRecommended && selectedMaterialId && (
-                <div className="bg-amber-500/10 border border-amber-500/20 p-3 rounded-lg flex gap-3">
-                  <AlertTriangle className="text-amber-500 shrink-0" size={16} />
-                  <p className="text-[10px] text-amber-200/70 italic">Alerta: Este material não tem recomendação direta de fábrica para esta finalidade.</p>
+          {/* Etapa 4 — resumo, valores e ações */}
+          <Card id="budget-summary" className={cn(wizard.stepPanelClass(3), 'scroll-mt-28')}>
+            <StepCardHeader
+              step={4}
+              title="Resumo e valores"
+            />
+            <CardBody className="space-y-5 p-4 sm:p-5">
+              {!editorEmpty && (
+                <div className="hidden rounded-lg border border-slate-800 bg-slate-950/60 p-4 lg:block">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium text-slate-400">
+                      {currentValueLabel}
+                    </p>
+                    {customTotalPrice !== null && !isEditingTotal && <Badge tone="brand">Valor ajustado</Badge>}
+                  </div>
+                  {isEditingTotal ? (
+                    <input
+                      type="number"
+                      autoFocus
+                      aria-label="Valor do veículo"
+                      value={totalDraft}
+                      onChange={(e) => setTotalDraft(e.target.value)}
+                      onBlur={() => {
+                        setIsEditingTotal(false);
+                        const parsed = parseFloat(totalDraft.replace(',', '.'));
+                        setCustomTotalPrice(Number.isNaN(parsed) ? null : Math.round(parsed * 100) / 100);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.currentTarget.blur();
+                        if (e.key === 'Escape') setIsEditingTotal(false);
+                      }}
+                      className={cn(inputClass, 'mt-2 h-12 text-2xl font-semibold tabular-nums sm:text-2xl')}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      title="Editar valor"
+                      onClick={() => {
+                        setTotalDraft(totals.price ? totals.price.toFixed(2) : '');
+                        setIsEditingTotal(true);
+                      }}
+                      className="group mt-1 flex w-full items-center justify-between gap-2 rounded-md text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+                    >
+                      <span className="text-3xl font-semibold tracking-tight text-white tabular-nums">
+                        {formatCurrency(totals.price)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 group-hover:text-slate-300">
+                        <Pencil size={14} />
+                        Editar
+                      </span>
+                    </button>
+                  )}
+                  {customTotalPrice !== null && !isEditingTotal && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomTotalPrice(null)}
+                      className="mt-2 text-xs text-brand-400 underline-offset-4 hover:text-brand-300 hover:underline"
+                    >
+                      Restaurar valor sugerido ({formatCurrency(totals.suggestedPrice)})
+                    </button>
+                  )}
                 </div>
               )}
-
-              <div
-                className={cn(
-                  'bg-indigo-600/10 border border-indigo-500/20 p-5 rounded-xl shadow-inner hidden',
-                  !editorEmpty && 'lg:block',
-                )}
-              >
-                <p className="text-[10px] font-mono text-indigo-400 uppercase tracking-widest mb-1 text-center font-bold">
-                  {lineItems.length > 0 ? 'Valor deste veículo' : 'Investimento Sugerido'}
-                </p>
-                {isEditingTotal ? (
-                  <input
-                    type="number"
-                    autoFocus
-                    value={totalDraft}
-                    onChange={(e) => setTotalDraft(e.target.value)}
-                    onBlur={() => {
-                      setIsEditingTotal(false);
-                      const parsed = parseFloat(totalDraft.replace(',', '.'));
-                      setCustomTotalPrice(Number.isNaN(parsed) ? null : Math.round(parsed * 100) / 100);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') e.currentTarget.blur();
-                      if (e.key === 'Escape') setIsEditingTotal(false);
-                    }}
-                    className="w-full bg-transparent text-4xl font-black text-white text-center tracking-tighter focus:outline-none"
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTotalDraft(totals.price ? totals.price.toFixed(2) : '');
-                      setIsEditingTotal(true);
-                    }}
-                    className="w-full flex items-center justify-center gap-2 group"
-                  >
-                    <h4 className="text-4xl font-black text-white text-center tracking-tighter">
-                      {formatCurrency(totals.price)}
-                    </h4>
-                    <Pencil size={16} className="text-indigo-400/50 group-hover:text-indigo-300 shrink-0" />
-                  </button>
-                )}
-                {customTotalPrice !== null && !isEditingTotal && (
-                  <button
-                    type="button"
-                    onClick={() => setCustomTotalPrice(null)}
-                    className="text-[10px] text-indigo-400 underline hover:text-indigo-300 block mx-auto mt-2"
-                  >
-                    Restaurar valor sugerido ({formatCurrency(totals.suggestedPrice)})
-                  </button>
-                )}
-              </div>
 
               {!editorEmpty && (
                 <BudgetMobileTotalHero
                   total={totals.price}
-                  label={lineItems.length > 0 ? 'Valor deste veículo' : undefined}
+                  label={currentValueLabel}
                   accent="indigo"
                   isOverridden={customTotalPrice !== null}
                   onChangeOverride={setCustomTotalPrice}
                 />
+              )}
+
+              <div>
+                <SectionLabel>{includeMaterial ? 'Consumo e mão de obra' : 'Mão de obra'}</SectionLabel>
+                <dl className="divide-y divide-slate-800/80 text-sm">
+                  {!includeMaterial && <SummaryRow label="Material" value="Não incluso (só serviço)" />}
+                  {vehicleQuantity > 1 && (
+                    <SummaryRow label="Quantidade de veículos" value={`${vehicleQuantity}×`} />
+                  )}
+                  {totals.hasRollPricing && (
+                    <>
+                      {vehicleQuantity > 1 && (
+                        <SummaryRow
+                          label="Comprimento por veículo"
+                          value={`${formatNumber(totals.usedLengthPerVehicle, 2)} m`}
+                        />
+                      )}
+                      <SummaryRow
+                        label={vehicleQuantity > 1 ? 'Comprimento total no rolo' : 'Comprimento usado no rolo'}
+                        value={`${formatNumber(totals.usedLength, 2)} m`}
+                      />
+                      {totals.rollsNeeded > 1 && (
+                        <SummaryRow
+                          label="Rolos necessários"
+                          value={<Badge tone="warning">{totals.rollsNeeded} rolos</Badge>}
+                        />
+                      )}
+                      <SummaryRow label="Área usada no rolo" value={`${formatNumber(totals.rollAreaM2, 2)} m²`} />
+                      <SummaryRow
+                        label={`Material cobrado (usado + ${wastePercent}%)`}
+                        value={`${formatNumber(totals.materialM2, 2)} m²`}
+                        strong
+                      />
+                    </>
+                  )}
+                  <SummaryRow label="Mão de obra estimada" value={`${formatNumber(totals.hours, 1)} h`} strong />
+                </dl>
+                {!totals.hasRollPricing && activeMaterialId && nestingPartsPerVehicle.length > 0 && (
+                  <Alert tone="warning" className="mt-3">
+                    Cadastre largura e comprimento do rolo no material para calcular o consumo (usado + {wastePercent}%).
+                  </Alert>
+                )}
+              </div>
+
+              {!isRecommended && activeMaterialId && (
+                <Alert tone="warning">
+                  Este material não tem recomendação de fábrica para uso automotivo.
+                </Alert>
               )}
 
               <BudgetLineItemsPanel
@@ -1325,10 +1328,10 @@ export default function AutomotiveCalculator() {
                 onRemove={handleRemoveItem}
               />
 
-              {selectedMaterial && (
+              {activeMaterial && (
                 <SupplierWhatsAppButton
-                  brand={selectedMaterial.brand}
-                  line={getMaterialProductLine(selectedMaterial)}
+                  brand={activeMaterial.brand}
+                  line={getMaterialProductLine(activeMaterial)}
                   variant="primary"
                   messageContext={{
                     customerName: customerName || 'Cliente',
@@ -1336,8 +1339,8 @@ export default function AutomotiveCalculator() {
                       selectedVehicle
                         ? `${selectedVehicle.make} ${selectedVehicle.model} ${selectedVehicle.year}${vehicleQuantity > 1 ? ` (${vehicleQuantity} un.)` : ''}`
                         : 'Veículo',
-                    brand: selectedMaterial.brand,
-                    line: getMaterialProductLine(selectedMaterial),
+                    brand: activeMaterial.brand,
+                    line: getMaterialProductLine(activeMaterial),
                     areaM2: totals.materialM2,
                     totalPrice: totals.price,
                     budgetType: 'Automotivo',
@@ -1370,10 +1373,133 @@ export default function AutomotiveCalculator() {
                   if (msg) showNotice(msg, 'warning');
                 }}
               />
+            </CardBody>
+          </Card>
+
+          {selectedVehicleId && activeMaterialId && nestingPartsPerVehicle.length > 0 && (
+            <div className={wizard.stepPanelClass(3)}>
+              {rollDimensions ? (
+                <RollNestingPreview
+                  accent="indigo"
+                  rollWidth={rollDimensions.width}
+                  rollLength={rollDimensions.length}
+                  parts={nestingPartsPerVehicle}
+                  vehicleQuantity={vehicleQuantity}
+                  materialLabel={activeMaterial?.name}
+                />
+              ) : (
+                <Alert tone="warning" title="Dimensões do rolo não cadastradas">
+                  Este material não tem largura e comprimento do rolo cadastrados. Reimporte a planilha
+                  &quot;Materiais e aplicações.xlsx&quot; com as colunas &quot;Larguras Disponíveis (m)&quot; e
+                  &quot;Comprimento do Rolo (m)&quot; para ver o encaixe das peças.
+                </Alert>
+              )}
             </div>
-          </section>
+          )}
+
+          {allLineItems.some((item) => item.materialId) && (
+            <div className={wizard.stepPanelClass(3)}>
+              <BudgetCuttingPlan lineItems={allLineItems} materials={materials} vehicles={vehicles} accent="indigo" />
+            </div>
+          )}
+
+          <BudgetStepNav
+            steps={flowSteps}
+            activeStep={wizard.activeStep}
+            onBack={wizard.goBack}
+            onNext={tryGoNext}
+          />
         </div>
+
+        <BudgetSideSummary
+          total={currentBudget.totalPrice}
+          caption={
+            completeItemsCount === 0
+              ? 'Complete as etapas para calcular'
+              : `${completeItemsCount} ${completeItemsCount === 1 ? 'veículo' : 'veículos'} no orçamento`
+          }
+          rows={sideSummaryRows}
+        />
       </div>
     </div>
   );
+}
+
+/** Cabeçalho de etapa: número da etapa no quadrado do ícone, título e descrição. */
+function StepCardHeader({
+  step,
+  title,
+  description,
+  actions,
+}: {
+  step: number;
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+}) {
+  return (
+    <CardHeader
+      icon={<span className="text-sm font-semibold tabular-nums">{step}</span>}
+      title={title}
+      description={description}
+      actions={actions}
+      className="px-4 pt-4 sm:px-5 sm:pt-5"
+    />
+  );
+}
+
+/** Opção do tipo de orçamento (Completo/Parcial), com aparência de rádio em cartão. */
+function BudgetTypeOption({
+  selected,
+  onSelect,
+  icon,
+  title,
+  description,
+}: {
+  selected: boolean;
+  onSelect: () => void;
+  icon: ReactNode;
+  title: string;
+  description: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={cn(
+        'flex min-h-11 items-start gap-2.5 rounded-lg border px-3 py-2.5 text-left transition-colors',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500',
+        selected
+          ? 'border-brand-500/60 bg-brand-500/10 ring-1 ring-inset ring-brand-500/30'
+          : 'border-slate-700/80 bg-slate-950/60 hover:border-slate-600 hover:bg-slate-800/40',
+      )}
+    >
+      <span className={cn('mt-0.5 shrink-0 [&_svg]:size-4', selected ? 'text-brand-400' : 'text-slate-500')}>
+        {icon}
+      </span>
+      <span className="min-w-0">
+        <span className={cn('block text-sm font-medium', selected ? 'text-white' : 'text-slate-300')}>{title}</span>
+        <span className="block text-xs text-slate-500 leading-snug">{description}</span>
+      </span>
+    </button>
+  );
+}
+
+/** Linha do resumo: rótulo à esquerda, valor alinhado à direita em tabular-nums. */
+function SummaryRow({ label, value, strong }: { label: string; value: ReactNode; strong?: boolean }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-2 first:pt-0 last:pb-0">
+      <dt className="min-w-0 text-slate-400">{label}</dt>
+      <dd className={cn('shrink-0 text-right tabular-nums', strong ? 'font-medium text-white' : 'text-slate-200')}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+/** Número com vírgula decimal (pt-BR), sem separador de milhar. */
+function formatNumber(value: number, digits: number): string {
+  return value.toFixed(digits).replace('.', ',');
 }

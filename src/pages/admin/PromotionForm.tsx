@@ -1,8 +1,21 @@
 import { useRef, useState } from 'react';
-import { ImagePlus, Loader2, X } from 'lucide-react';
+import { CalendarRange, Image as ImageIcon, ImagePlus, Loader2, RefreshCw, Type, X } from 'lucide-react';
 import { Promotion, PromotionInput } from '../../types';
 import { compressImageFile } from '../../lib/compressImage';
 import { cn } from '../../lib/utils';
+import {
+  Alert,
+  Card,
+  CardBody,
+  CardHeader,
+  Field,
+  hintClass,
+  Input,
+  labelClass,
+  Textarea,
+  type Tone,
+} from '../../components/ui';
+import { ToggleField } from '../../components/admin/supplierAdminUi';
 
 export interface PromotionFormValues {
   title: string;
@@ -85,6 +98,33 @@ interface PromotionFormProps {
   onChange: (values: PromotionFormValues) => void;
 }
 
+function formatShortDate(iso?: string): string {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleDateString('pt-BR');
+}
+
+/** Período de exibição em texto ("Sempre", "01/12/2026 – 31/12/2026", "A partir de …"). */
+export function promotionPeriodLabel(promotion: { startsAt?: string; endsAt?: string }): string {
+  if (!promotion.startsAt && !promotion.endsAt) return 'Sem data limite';
+  if (promotion.startsAt && promotion.endsAt) {
+    return `${formatShortDate(promotion.startsAt)} – ${formatShortDate(promotion.endsAt)}`;
+  }
+  if (promotion.startsAt) return `A partir de ${formatShortDate(promotion.startsAt)}`;
+  return `Até ${formatShortDate(promotion.endsAt)}`;
+}
+
+/** Situação da promoção para exibição: no ar, agendada, encerrada ou inativa. */
+export function promotionStatus(promotion: { isActive: boolean; startsAt?: string; endsAt?: string }): {
+  label: string;
+  tone: Tone;
+} {
+  if (!promotion.isActive) return { label: 'Inativa', tone: 'neutral' };
+  const now = Date.now();
+  if (promotion.startsAt && new Date(promotion.startsAt).getTime() > now) return { label: 'Agendada', tone: 'info' };
+  if (promotion.endsAt && new Date(promotion.endsAt).getTime() < now) return { label: 'Encerrada', tone: 'warning' };
+  return { label: 'No ar', tone: 'success' };
+}
+
 export default function PromotionForm({ values, onChange }: PromotionFormProps) {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadingField, setUploadingField] = useState<'desktop' | 'mobile' | null>(null);
@@ -112,120 +152,129 @@ export default function PromotionForm({ values, onChange }: PromotionFormProps) 
   };
 
   return (
-    <div className="space-y-5">
-      <div className="space-y-1.5">
-        <label className="text-xs font-medium text-slate-400">Título *</label>
-        <input
-          type="text"
-          value={values.title}
-          onChange={(e) => set('title', e.target.value)}
-          placeholder="Ex: Black Friday - 20% OFF em envelopamento"
-          className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-amber-500/50"
-        />
-      </div>
+    <div className="space-y-6">
+      <Card>
+        <CardHeader icon={<Type />} title="Conteúdo" />
+        <CardBody className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <Field label="Título" htmlFor="promo-title" required className="md:col-span-2">
+            <Input
+              id="promo-title"
+              type="text"
+              value={values.title}
+              onChange={(e) => set('title', e.target.value)}
+              placeholder="Ex.: Black Friday — 20% off em envelopamento"
+            />
+          </Field>
 
-      <div className="space-y-1.5">
-        <label className="text-xs font-medium text-slate-400">Descrição</label>
-        <textarea
-          value={values.description}
-          onChange={(e) => set('description', e.target.value)}
-          rows={3}
-          placeholder="Texto curto sobre a oferta"
-          className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-amber-500/50 resize-none"
-        />
-      </div>
+          <Field label="Descrição" htmlFor="promo-description" className="md:col-span-2">
+            <Textarea
+              id="promo-description"
+              value={values.description}
+              onChange={(e) => set('description', e.target.value)}
+              rows={3}
+              placeholder="Texto curto sobre a oferta"
+              className="resize-none"
+            />
+          </Field>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <BannerUploadField
-          label="Banner desktop"
-          hint="Recomendado 1200×628px"
-          value={values.bannerDesktopUrl}
-          uploading={uploadingField === 'desktop'}
-          onUpload={(file) =>
-            handleBannerUpload('bannerDesktopUrl', 'desktop', file, {
-              maxWidth: 1200,
-              maxHeight: 628,
-              maxBytes: 220_000,
-            })
-          }
-          onRemove={() => set('bannerDesktopUrl', '')}
-        />
-        <BannerUploadField
-          label="Banner celular"
-          hint="Recomendado 1080×1350px"
-          value={values.bannerMobileUrl}
-          uploading={uploadingField === 'mobile'}
-          onUpload={(file) =>
-            handleBannerUpload('bannerMobileUrl', 'mobile', file, {
-              maxWidth: 1080,
-              maxHeight: 1350,
-              maxBytes: 180_000,
-            })
-          }
-          onRemove={() => set('bannerMobileUrl', '')}
-        />
-      </div>
+          <Field label="Texto do botão" htmlFor="promo-cta-label" hint="Opcional">
+            <Input
+              id="promo-cta-label"
+              type="text"
+              value={values.ctaLabel}
+              onChange={(e) => set('ctaLabel', e.target.value)}
+              placeholder="Aproveitar oferta"
+            />
+          </Field>
+          <Field label="Link do botão" htmlFor="promo-cta-url" hint="URL completa, começando com https://">
+            <Input
+              id="promo-cta-url"
+              type="url"
+              value={values.ctaUrl}
+              onChange={(e) => set('ctaUrl', e.target.value)}
+              placeholder="https://wa.me/5511999999999"
+            />
+          </Field>
+        </CardBody>
+      </Card>
 
-      {uploadError && (
-        <p className="text-red-400 text-xs bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-          {uploadError}
-        </p>
-      )}
+      <Card>
+        <CardHeader
+          icon={<ImageIcon />}
+          title="Banners"
+          description="As imagens são comprimidas automaticamente."
+        />
+        <CardBody className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-6">
+            <BannerUploadField
+              label="Banner para computador"
+              hint="Recomendado 1200×628 px"
+              aspectClass="aspect-[1200/628]"
+              value={values.bannerDesktopUrl}
+              uploading={uploadingField === 'desktop'}
+              onUpload={(file) =>
+                handleBannerUpload('bannerDesktopUrl', 'desktop', file, {
+                  maxWidth: 1200,
+                  maxHeight: 628,
+                  maxBytes: 220_000,
+                })
+              }
+              onRemove={() => set('bannerDesktopUrl', '')}
+            />
+            <BannerUploadField
+              label="Banner para celular"
+              hint="Recomendado 1080×1350 px"
+              aspectClass="aspect-[1080/1350] max-h-72 sm:max-h-none mx-auto w-full max-w-[230px] sm:max-w-none"
+              value={values.bannerMobileUrl}
+              uploading={uploadingField === 'mobile'}
+              onUpload={(file) =>
+                handleBannerUpload('bannerMobileUrl', 'mobile', file, {
+                  maxWidth: 1080,
+                  maxHeight: 1350,
+                  maxBytes: 180_000,
+                })
+              }
+              onRemove={() => set('bannerMobileUrl', '')}
+            />
+          </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-400">Texto do botão</label>
-          <input
-            type="text"
-            value={values.ctaLabel}
-            onChange={(e) => set('ctaLabel', e.target.value)}
-            placeholder="Ex: Aproveitar oferta"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-amber-500/50"
+          {uploadError && <Alert tone="danger">{uploadError}</Alert>}
+        </CardBody>
+      </Card>
+
+      <Card>
+        <CardHeader icon={<CalendarRange />} title="Exibição" />
+        <CardBody className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Início da exibição" htmlFor="promo-starts">
+              <Input
+                id="promo-starts"
+                type="date"
+                value={values.startsAt}
+                onChange={(e) => set('startsAt', e.target.value)}
+                className="[color-scheme:dark]"
+              />
+            </Field>
+            <Field label="Fim da exibição" htmlFor="promo-ends">
+              <Input
+                id="promo-ends"
+                type="date"
+                value={values.endsAt}
+                onChange={(e) => set('endsAt', e.target.value)}
+                className="[color-scheme:dark]"
+              />
+            </Field>
+          </div>
+          <p className="text-xs text-slate-500 -mt-1">Deixe as datas em branco para exibir sem data limite.</p>
+
+          <ToggleField
+            checked={values.isActive}
+            onChange={(isActive) => set('isActive', isActive)}
+            label="Anúncio ativo"
+            description="Desligado, o anúncio não aparece mesmo dentro do período."
           />
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-400">Link do botão</label>
-          <input
-            type="url"
-            value={values.ctaUrl}
-            onChange={(e) => set('ctaUrl', e.target.value)}
-            placeholder="https://wa.me/5511999999999"
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-amber-500/50"
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-400">Início da exibição</label>
-          <input
-            type="date"
-            value={values.startsAt}
-            onChange={(e) => set('startsAt', e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-amber-500/50"
-          />
-        </div>
-        <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-400">Fim da exibição</label>
-          <input
-            type="date"
-            value={values.endsAt}
-            onChange={(e) => set('endsAt', e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-amber-500/50"
-          />
-        </div>
-      </div>
-      <p className="text-[11px] text-slate-500 -mt-2">Deixe em branco para exibir sem data limite.</p>
-
-      <label className="flex items-center gap-2.5 cursor-pointer w-fit">
-        <input
-          type="checkbox"
-          checked={values.isActive}
-          onChange={(e) => set('isActive', e.target.checked)}
-          className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-amber-500 focus:ring-amber-500/50"
-        />
-        <span className="text-sm text-slate-300">Anúncio ativo</span>
-      </label>
+        </CardBody>
+      </Card>
     </div>
   );
 }
@@ -233,6 +282,7 @@ export default function PromotionForm({ values, onChange }: PromotionFormProps) 
 function BannerUploadField({
   label,
   hint,
+  aspectClass,
   value,
   uploading,
   onUpload,
@@ -240,6 +290,7 @@ function BannerUploadField({
 }: {
   label: string;
   hint: string;
+  aspectClass: string;
   value: string;
   uploading: boolean;
   onUpload: (file: File) => void;
@@ -248,38 +299,58 @@ function BannerUploadField({
   const inputRef = useRef<HTMLInputElement>(null);
 
   return (
-    <div className="space-y-1.5">
-      <label className="text-xs font-medium text-slate-400">{label} *</label>
+    <div className="min-w-0">
+      <p className={labelClass}>
+        {label}
+        <span className="text-red-400 ml-0.5">*</span>
+      </p>
       <div
         className={cn(
-          'relative rounded-xl border overflow-hidden bg-slate-950/60',
-          value ? 'border-slate-800' : 'border-dashed border-slate-700',
+          'group relative rounded-lg border overflow-hidden bg-slate-950/60',
+          aspectClass,
+          value ? 'border-slate-800' : 'border-dashed border-slate-700 hover:border-slate-500 transition-colors',
         )}
       >
         {value ? (
           <>
-            <img src={value} alt={label} className="w-full h-32 object-cover" />
-            <button
-              type="button"
-              onClick={onRemove}
-              className="absolute top-2 right-2 p-1.5 rounded-full bg-slate-950/80 text-white hover:bg-red-500/80"
-            >
-              <X size={14} />
-            </button>
+            <img src={value} alt={label} className="absolute inset-0 size-full object-cover" />
+            <div className="absolute inset-x-0 top-0 flex justify-end gap-1.5 p-2">
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                disabled={uploading}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-slate-950/85 text-xs font-medium text-white hover:bg-slate-900 disabled:opacity-60"
+              >
+                {uploading ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
+                Trocar
+              </button>
+              <button
+                type="button"
+                onClick={onRemove}
+                aria-label="Remover imagem"
+                title="Remover imagem"
+                className="grid place-items-center size-8 rounded-lg bg-slate-950/85 text-white hover:bg-red-600"
+              >
+                <X size={14} />
+              </button>
+            </div>
           </>
         ) : (
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={uploading}
-            className="w-full h-32 flex flex-col items-center justify-center gap-1.5 text-slate-500 hover:text-slate-300 disabled:opacity-60"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 text-center text-slate-400 hover:text-slate-200 disabled:opacity-60"
           >
-            {uploading ? <Loader2 size={20} className="animate-spin" /> : <ImagePlus size={20} />}
-            <span className="text-xs">{uploading ? 'Enviando...' : 'Selecionar imagem'}</span>
+            <span className="grid place-items-center size-10 rounded-lg bg-slate-800/80 text-slate-300">
+              {uploading ? <Loader2 size={18} className="animate-spin" /> : <ImagePlus size={18} />}
+            </span>
+            <span className="text-sm font-medium">{uploading ? 'Enviando…' : 'Selecionar imagem'}</span>
+            <span className="text-xs text-slate-500">JPG ou PNG</span>
           </button>
         )}
       </div>
-      <p className="text-[10px] text-slate-500">{hint}</p>
+      <p className={hintClass}>{hint}</p>
       <input
         ref={inputRef}
         type="file"
@@ -291,16 +362,6 @@ function BannerUploadField({
           e.target.value = '';
         }}
       />
-      {value && (
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          disabled={uploading}
-          className="text-[11px] text-amber-400 hover:text-amber-300"
-        >
-          Trocar imagem
-        </button>
-      )}
     </div>
   );
 }

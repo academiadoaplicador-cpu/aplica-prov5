@@ -15,31 +15,32 @@ export default function ImportProgressBar({
   className,
 }: ImportProgressBarProps) {
   if (progress <= 0) return null;
+  const value = Math.min(progress, 100);
 
   return (
     <div className={cn('space-y-1.5', className)}>
-      {(label || progress > 0) && (
-        <div className="flex items-center justify-between gap-3 text-[10px] font-mono uppercase tracking-wider text-slate-500">
-          <span>{label || 'Processando…'}</span>
-          <span className="text-indigo-400 tabular-nums">{Math.round(progress)}%</span>
-        </div>
-      )}
+      <div className="flex items-center justify-between gap-3 text-xs">
+        <span className="text-slate-400">{label || 'Processando…'}</span>
+        <span className="font-medium text-slate-200 tabular-nums">{Math.round(progress)}%</span>
+      </div>
       <div
-        className={cn(
-          'rounded-full bg-slate-800 overflow-hidden',
-          size === 'sm' ? 'h-1.5' : 'h-2',
-        )}
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(value)}
+        aria-label={label || 'Processando'}
+        className={cn('rounded-full bg-slate-800 overflow-hidden', size === 'sm' ? 'h-1.5' : 'h-2')}
       >
         {size === 'sm' ? (
           <div
-            className="h-full rounded-full bg-indigo-500 transition-all duration-200"
-            style={{ width: `${Math.min(progress, 100)}%` }}
+            className="h-full rounded-full bg-brand-500 transition-all duration-200"
+            style={{ width: `${value}%` }}
           />
         ) : (
           <motion.div
-            className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-indigo-400"
+            className="h-full rounded-full bg-brand-500"
             initial={{ width: 0 }}
-            animate={{ width: `${Math.min(progress, 100)}%` }}
+            animate={{ width: `${value}%` }}
             transition={{ ease: 'easeOut', duration: 0.25 }}
           />
         )}

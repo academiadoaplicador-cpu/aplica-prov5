@@ -7,6 +7,7 @@ import {
 } from '../utils/supplierWhatsApp';
 import { Supplier, SupplierContact } from '../types';
 import { cn } from '../lib/utils';
+import { buttonClass } from './ui';
 import SupplierContactPickerModal from './SupplierContactPickerModal';
 
 function WhatsAppIcon({ size = 18 }: { size?: number }) {
@@ -91,15 +92,16 @@ export default function SupplierWhatsAppButton({
         type="button"
         onClick={handleClick}
         className={cn(
-          'w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-colors',
-          variant === 'primary'
-            ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg'
-            : 'bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-300 border border-emerald-500/30',
+          buttonClass('secondary', 'md', 'w-full'),
+          variant === 'primary' &&
+            'border-emerald-500/30 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20 hover:border-emerald-500/50 hover:text-white',
           className,
         )}
       >
-        <WhatsAppIcon size={18} />
-        Entrar em contato com fornecedor
+        <span className="text-emerald-400">
+          <WhatsAppIcon size={16} />
+        </span>
+        Falar com o fornecedor
       </button>
 
       {pickerOpen && (

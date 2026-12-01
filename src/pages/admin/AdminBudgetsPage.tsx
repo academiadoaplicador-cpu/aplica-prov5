@@ -1,216 +1,389 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Search, Car, Home } from 'lucide-react';
+import {
+  BadgeCheck,
+  Search,
+  Car,
+  Home,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  FileText,
+  LayoutList,
+  ThumbsUp,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { adminService } from '../../services/adminService';
 import { databaseService } from '../../services/databaseService';
 import { AdminBudgetListItem, Budget, Material } from '../../types';
 import { formatCurrency, cn } from '../../lib/utils';
 import BudgetDetailDrawer from '../../components/BudgetDetailDrawer';
+import {
+  Alert,
+  Badge,
+  budgetStatusTone,
+  Button,
+  EmptyState,
+  inputClass,
+  Skeleton,
+  Table,
+  TableWrap,
+  Tabs,
+  TBody,
+  Td,
+  Th,
+  THead,
+  Tr,
+} from '../../components/ui';
+
+/** Abas por situação (iguais ao histórico do aplicador). "Em aberto" junta o que espera resposta. */
+type StatusTab = 'todos' | 'abertos' | 'aprovados' | 'finalizados' | 'cancelados';
+
+const STATUS_TABS: { value: StatusTab; label: string; icon: ReactNode }[] = [
+  { value: 'todos', label: 'Todos', icon: <LayoutList /> },
+  { value: 'abertos', label: 'Em aberto', icon: <Clock /> },
+  { value: 'aprovados', label: 'Aprovados', icon: <ThumbsUp /> },
+  { value: 'finalizados', label: 'Finalizados', icon: <BadgeCheck /> },
+  { value: 'cancelados', label: 'Cancelados', icon: <XCircle /> },
+];
+
+type TypeFilter = 'all' | 'Automotivo' | 'Decorativo';
+
+const TYPE_TABS: { value: TypeFilter; label: string }[] = [
+  { value: 'all', label: 'Todos' },
+  { value: 'Automotivo', label: 'Automotivo' },
+  { value: 'Decorativo', label: 'Decorativo' },
+];
+
+/** Ícone das abas só a partir do tablet: no celular as abas precisam caber. */
+function TabIcon({ children }: { children: ReactNode }) {
+  return <span className="hidden sm:inline-flex">{children}</span>;
+}
 
 export default function AdminBudgetsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<AdminBudgetListItem[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [totalValue, setTotalValue] = useState(0);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number> | null>(null);
+  const [typeCounts, setTypeCounts] = useState<Record<string, number> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [searchInput, setSearchInput] = useState('');
+  const [searchInput, setSearchInput] = useState(searchParams.get('q') || '');
 
   const page = Number(searchParams.get('page') || '1');
   const userId = searchParams.get('userId') || '';
-  const status = searchParams.get('status') || '';
-  const type = searchParams.get('type') || '';
+  const q = searchParams.get('q') || '';
+  const statusParam = searchParams.get('status');
+  const statusTab: StatusTab = STATUS_TABS.some((t) => t.value === statusParam)
+    ? (statusParam as StatusTab)
+    : 'todos';
+  const typeParam = searchParams.get('type');
+  const typeFilter: TypeFilter = typeParam === 'Automotivo' || typeParam === 'Decorativo' ? typeParam : 'all';
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [budgetsRes, mats] = await Promise.all([
-        adminService.getBudgets({
-          page,
-          limit: 30,
-          userId: userId || undefined,
-          status: status || undefined,
-          type: type || undefined,
-        }),
-        databaseService.getMaterials(),
-      ]);
+      const budgetsRes = await adminService.getBudgets({
+        page,
+        limit: 30,
+        userId: userId || undefined,
+        q: q || undefined,
+        status: statusTab === 'todos' ? undefined : statusTab,
+        type: typeFilter === 'all' ? undefined : typeFilter,
+      });
       setItems(budgetsRes.items);
       setTotalPages(budgetsRes.totalPages);
-      setMaterials(mats);
+      setTotal(budgetsRes.total);
+      setTotalValue(budgetsRes.totalValue ?? 0);
+      setStatusCounts(budgetsRes.counts ?? null);
+      setTypeCounts(budgetsRes.typeCounts ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Erro ao carregar');
     } finally {
       setLoading(false);
     }
-  }, [page, userId, status, type]);
+  }, [page, userId, q, statusTab, typeFilter]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const filteredItems = useMemo(() => {
-    if (!searchInput.trim()) return items;
-    const q = searchInput.toLowerCase();
-    return items.filter(
-      (b) =>
-        b.customerName.toLowerCase().includes(q) ||
-        b.businessName.toLowerCase().includes(q) ||
-        (b.vehicleModel || b.applianceModel || '').toLowerCase().includes(q),
-    );
-  }, [items, searchInput]);
+  // Materiais só servem ao painel de detalhes: carrega uma vez, não a cada troca de filtro.
+  useEffect(() => {
+    databaseService
+      .getMaterials()
+      .then(setMaterials)
+      .catch(() => {});
+  }, []);
 
-  const selectedIndex = selectedId
-    ? filteredItems.findIndex((b) => b.id === selectedId)
-    : -1;
-  const selectedBudget: Budget | null =
-    selectedIndex >= 0 ? filteredItems[selectedIndex] : null;
+  const selectedIndex = selectedId ? items.findIndex((b) => b.id === selectedId) : -1;
+  const selectedBudget: Budget | null = selectedIndex >= 0 ? items[selectedIndex] : null;
 
   const updateFilter = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
     if (value) next.set(key, value);
     else next.delete(key);
-    next.set('page', '1');
+    next.delete('page');
+    setSearchParams(next, { replace: true });
+  };
+
+  const applySearch = () => {
+    const next = new URLSearchParams(searchParams);
+    if (searchInput.trim()) next.set('q', searchInput.trim());
+    else next.delete('q');
+    next.delete('page');
     setSearchParams(next);
   };
 
   const setPage = (p: number) => {
     const next = new URLSearchParams(searchParams);
-    next.set('page', String(p));
+    if (p > 1) next.set('page', String(p));
+    else next.delete('page');
     setSearchParams(next);
+  };
+
+  const itemLabel = (b: AdminBudgetListItem) => b.vehicleModel || b.applianceModel || 'Projeto';
+  const hasActiveFilters = Boolean(statusTab !== 'todos' || typeFilter !== 'all' || userId || q);
+  const clearFilters = () => {
+    setSearchInput('');
+    setSearchParams({});
   };
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col lg:flex-row gap-3 flex-wrap">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search
-            size={18}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500"
-          />
-          <input
-            type="search"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Filtrar cliente ou oficina..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-amber-500/50"
-          />
-        </div>
-        <select
-          value={status}
-          onChange={(e) => updateFilter('status', e.target.value)}
-          className="py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-800 text-white text-base sm:text-sm"
+      <Tabs<StatusTab>
+        aria-label="Filtrar por situação"
+        className="gap-4 sm:gap-6"
+        value={statusTab}
+        onChange={(tab) => updateFilter('status', tab === 'todos' ? '' : tab)}
+        items={STATUS_TABS.map((t) => ({
+          value: t.value,
+          label: t.label,
+          icon: <TabIcon>{t.icon}</TabIcon>,
+          count: statusCounts ? statusCounts[t.value === 'todos' ? 'all' : t.value] : undefined,
+        }))}
+      />
+
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <form
+          role="search"
+          className="flex gap-2 w-full md:max-w-md"
+          onSubmit={(e) => {
+            e.preventDefault();
+            applySearch();
+          }}
         >
-          <option value="">Todos os status</option>
-          <option value="Pendente">Pendente</option>
-          <option value="Proposta aguardando aceite">Proposta aguardando aceite</option>
-          <option value="Aprovado">Aprovado</option>
-          <option value="Finalizado">Finalizado</option>
-          <option value="Cancelado">Cancelado</option>
-        </select>
-        <select
-          value={type}
-          onChange={(e) => updateFilter('type', e.target.value)}
-          className="py-2.5 px-3 rounded-xl bg-slate-900 border border-slate-800 text-white text-base sm:text-sm"
-        >
-          <option value="">Todos os tipos</option>
-          <option value="Automotivo">Automotivo</option>
-          <option value="Decorativo">Decorativo</option>
-        </select>
-        {userId && (
-          <button
-            type="button"
-            onClick={() => updateFilter('userId', '')}
-            className="text-xs text-amber-400 hover:text-amber-300 px-3 py-2 border border-amber-500/30 rounded-xl"
-          >
-            Limpar filtro de oficina
-          </button>
-        )}
+          <div className="relative flex-1 min-w-0">
+            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Cliente, oficina ou veículo"
+              aria-label="Buscar orçamentos"
+              className={cn(inputClass, 'pl-9')}
+            />
+          </div>
+          <Button type="submit" variant="secondary">
+            Buscar
+          </Button>
+        </form>
+        <Tabs<TypeFilter>
+          variant="segmented"
+          aria-label="Filtrar por tipo"
+          value={typeFilter}
+          onChange={(value) => updateFilter('type', value === 'all' ? '' : value)}
+          className="self-start md:self-auto"
+          items={TYPE_TABS.map((t) => ({
+            value: t.value,
+            label: t.label,
+            count: typeCounts?.[t.value],
+          }))}
+        />
       </div>
 
+      {userId && (
+        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-400">
+          <span>Filtrando por uma oficina</span>
+          <Button variant="secondary" size="sm" icon={<X />} onClick={() => updateFilter('userId', '')}>
+            Limpar filtro de oficina
+          </Button>
+        </div>
+      )}
+
       {error && (
-        <p className="text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl p-4">
+        <Alert tone="danger" title="Não foi possível carregar os orçamentos">
           {error}
-        </p>
+        </Alert>
       )}
 
       {loading ? (
-        <p className="text-slate-500 text-sm">Carregando orçamentos...</p>
+        <TableWrap>
+          <div className="divide-y divide-slate-800/70">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="flex items-center gap-4 px-4 py-3.5">
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-40" />
+                  <Skeleton className="h-3 w-64 max-w-full" />
+                </div>
+                <Skeleton className="hidden sm:block h-5 w-24" />
+                <Skeleton className="h-4 w-20" />
+              </div>
+            ))}
+          </div>
+        </TableWrap>
+      ) : items.length === 0 ? (
+        <TableWrap>
+          <EmptyState
+            icon={hasActiveFilters ? <Search /> : <FileText />}
+            title="Nenhum orçamento encontrado"
+            description={
+              hasActiveFilters
+                ? 'Nenhum orçamento corresponde aos filtros. Ajuste a busca, a situação ou o tipo.'
+                : 'Os orçamentos aparecem aqui quando os aplicadores começam a usar a calculadora.'
+            }
+            action={
+              hasActiveFilters ? (
+                <Button icon={<X />} onClick={clearFilters}>
+                  Limpar filtros
+                </Button>
+              ) : undefined
+            }
+          />
+        </TableWrap>
       ) : (
-        <div className="grid gap-3">
-          {filteredItems.map((b) => (
-            <button
-              key={`${b.userId}-${b.id}`}
-              type="button"
-              onClick={() => setSelectedId(b.id)}
-              className={cn(
-                'w-full text-left p-4 rounded-xl border transition-all',
-                selectedId === b.id
-                  ? 'bg-amber-500/10 border-amber-500/30'
-                  : 'bg-slate-900/40 border-slate-800 hover:border-slate-700',
-              )}
-            >
-              <div className="flex justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[10px] font-mono text-amber-400/80 uppercase mb-0.5">
-                    {b.businessName}
-                  </p>
-                  <p className="font-bold text-white truncate">{b.customerName}</p>
-                  <p className="text-xs text-slate-500 truncate">
-                    {b.vehicleModel || b.applianceModel || 'Projeto'}
-                  </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <p className="font-mono font-bold text-white">{formatCurrency(b.totalPrice)}</p>
-                  <span
-                    className={cn(
-                      'text-[10px] font-mono uppercase',
-                      b.status === 'Finalizado'
-                        ? 'text-emerald-400'
-                        : b.status === 'Pendente'
-                          ? 'text-amber-400'
-                          : 'text-slate-400',
-                    )}
+        <>
+          {/* Desktop: tabela */}
+          <TableWrap className="hidden sm:block">
+            <Table className="min-w-[860px] table-fixed">
+              <THead>
+                <tr>
+                  <Th className="w-[28%]">Cliente</Th>
+                  <Th className="w-[17%]">Oficina</Th>
+                  <Th className="w-[12%]">Tipo</Th>
+                  <Th className="w-[10%]">Data</Th>
+                  <Th className="w-[21%]">Status</Th>
+                  <Th className="w-[12%] text-right">Valor</Th>
+                </tr>
+              </THead>
+              <TBody>
+                {items.map((b) => (
+                  <Tr
+                    key={`${b.userId}-${b.id}`}
+                    onClick={() => setSelectedId(b.id)}
+                    className={cn('cursor-pointer', selectedId === b.id && 'bg-brand-500/5')}
                   >
-                    {b.status}
-                  </span>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 mt-2 text-slate-500">
-                {b.type === 'Automotivo' ? <Car size={14} /> : <Home size={14} />}
-                <span className="text-[10px] font-mono">{b.type}</span>
-              </div>
-            </button>
-          ))}
-          {filteredItems.length === 0 && (
-            <p className="text-slate-500 text-sm text-center py-8">Nenhum orçamento encontrado</p>
-          )}
-        </div>
+                    <Td>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedId(b.id);
+                        }}
+                        className="block max-w-full text-left font-medium text-white hover:text-brand-300 truncate rounded-sm"
+                      >
+                        {b.customerName}
+                      </button>
+                      <p className="text-xs text-slate-500 truncate" title={itemLabel(b)}>
+                        {itemLabel(b)}
+                      </p>
+                    </Td>
+                    <Td className="text-slate-400">
+                      <span className="block truncate">{b.businessName}</span>
+                    </Td>
+                    <Td className="text-slate-400">
+                      <span className="inline-flex items-center gap-1.5">
+                        {b.type === 'Automotivo' ? <Car size={14} className="text-slate-500" /> : <Home size={14} className="text-slate-500" />}
+                        {b.type}
+                      </span>
+                    </Td>
+                    <Td className="text-slate-400 tabular-nums">{formatDate(b.date)}</Td>
+                    <Td>
+                      <Badge tone={statusTone(b.status)} dot className="max-w-full">
+                        <span className="truncate" title={b.status}>{b.status}</span>
+                      </Badge>
+                    </Td>
+                    <Td className="text-right font-medium text-white tabular-nums whitespace-nowrap">
+                      {formatCurrency(b.totalPrice)}
+                    </Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          </TableWrap>
+
+          {/* Mobile: lista de cards */}
+          <ul className="sm:hidden space-y-2">
+            {items.map((b) => (
+              <li key={`${b.userId}-${b.id}`}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(b.id)}
+                  className={cn(
+                    'w-full text-left rounded-xl border p-4 transition-colors',
+                    selectedId === b.id
+                      ? 'border-brand-500/40 bg-brand-500/5'
+                      : 'border-slate-800 bg-slate-900/50 active:bg-slate-800/50',
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-medium text-white truncate">{b.customerName}</p>
+                      <p className="text-xs text-slate-500 truncate">
+                        {b.businessName} · <span className="tabular-nums">{formatDate(b.date)}</span>
+                      </p>
+                    </div>
+                    <p className="font-semibold text-white tabular-nums shrink-0">{formatCurrency(b.totalPrice)}</p>
+                  </div>
+                  <p className="mt-2 text-sm text-slate-400 line-clamp-2">{itemLabel(b)}</p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <Badge tone={statusTone(b.status)} dot>
+                      {b.status}
+                    </Badge>
+                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+                      {b.type === 'Automotivo' ? <Car size={13} /> : <Home size={13} />}
+                      {b.type}
+                    </span>
+                  </div>
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <p className="text-xs text-slate-500">
+            <span className="tabular-nums">{total}</span> {total === 1 ? 'orçamento' : 'orçamentos'}
+            {hasActiveFilters ? ' com os filtros atuais' : ''} · total de{' '}
+            <span className="font-medium text-slate-300 tabular-nums">{formatCurrency(totalValue)}</span>
+          </p>
+        </>
       )}
 
       {totalPages > 1 && (
-        <div className="flex justify-center gap-2">
-          <button
-            type="button"
-            disabled={page <= 1}
-            onClick={() => setPage(page - 1)}
-            className="px-3 py-1.5 text-xs rounded-lg border border-slate-800 disabled:opacity-30"
-          >
-            Anterior
-          </button>
-          <span className="text-xs font-mono text-slate-500 self-center">
-            {page} / {totalPages}
-          </span>
-          <button
-            type="button"
-            disabled={page >= totalPages}
-            onClick={() => setPage(page + 1)}
-            className="px-3 py-1.5 text-xs rounded-lg border border-slate-800 disabled:opacity-30"
-          >
-            Próxima
-          </button>
-        </div>
+        <nav className="flex items-center justify-between gap-3 pt-1" aria-label="Paginação">
+          <p className="text-sm text-slate-400 tabular-nums">
+            Página {page} de {totalPages}
+          </p>
+          <div className="flex gap-2">
+            <Button variant="secondary" size="sm" icon={<ChevronLeft />} disabled={page <= 1} onClick={() => setPage(page - 1)}>
+              Anterior
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              iconRight={<ChevronRight />}
+              disabled={page >= totalPages}
+              onClick={() => setPage(page + 1)}
+            >
+              Próxima
+            </Button>
+          </div>
+        </nav>
       )}
 
       <BudgetDetailDrawer
@@ -219,17 +392,17 @@ export default function AdminBudgetsPage() {
         open={Boolean(selectedBudget)}
         onClose={() => setSelectedId(null)}
         onPrevious={() => {
-          if (selectedIndex > 0) setSelectedId(filteredItems[selectedIndex - 1].id);
+          if (selectedIndex > 0) setSelectedId(items[selectedIndex - 1].id);
         }}
         onNext={() => {
-          if (selectedIndex >= 0 && selectedIndex < filteredItems.length - 1) {
-            setSelectedId(filteredItems[selectedIndex + 1].id);
+          if (selectedIndex >= 0 && selectedIndex < items.length - 1) {
+            setSelectedId(items[selectedIndex + 1].id);
           }
         }}
         hasPrevious={selectedIndex > 0}
-        hasNext={selectedIndex >= 0 && selectedIndex < filteredItems.length - 1}
+        hasNext={selectedIndex >= 0 && selectedIndex < items.length - 1}
         currentIndex={selectedIndex}
-        totalCount={filteredItems.length}
+        totalCount={items.length}
         onStatusChange={() => {}}
         onDelete={() => {}}
         onGeneratePDF={async () => {}}
@@ -242,4 +415,14 @@ export default function AdminBudgetsPage() {
       />
     </div>
   );
+}
+
+function formatDate(value: string) {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('pt-BR');
+}
+
+/** "Proposta aguardando aceite" contém "aceit", mas é pendência: tom de atenção. */
+function statusTone(status: string) {
+  return status.toLowerCase().includes('aguard') ? 'warning' : budgetStatusTone(status);
 }

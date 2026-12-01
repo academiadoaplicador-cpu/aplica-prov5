@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { CheckCircle2, Save } from 'lucide-react';
-import PageButton from './settings/PageButton';
-import GeneratePdfButton from './GeneratePdfButton';
+import { CheckCircle2, FileDown, Save } from 'lucide-react';
+import Button from './ui/Button';
+import { cn } from '../lib/utils';
 import BudgetSaveBeforePdfModal from './BudgetSaveBeforePdfModal';
 
 interface BudgetSavePdfActionsProps {
@@ -18,6 +18,10 @@ interface BudgetSavePdfActionsProps {
   accent?: 'indigo' | 'emerald';
 }
 
+/**
+ * Ações finais do orçamento. Antes de salvar, "Salvar orçamento" é a ação principal;
+ * depois de salvo (e sem alterações), o destaque passa para "Gerar PDF".
+ */
 export default function BudgetSavePdfActions({
   saveDisabled = false,
   pdfDisabled = false,
@@ -31,7 +35,28 @@ export default function BudgetSavePdfActions({
   accent = 'indigo',
 }: BudgetSavePdfActionsProps) {
   const [showSaveFirstModal, setShowSaveFirstModal] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [justGenerated, setJustGenerated] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
   const savedLabel = isBudgetSaved || isSaved;
+
+  /** Mesmo comportamento do antigo GeneratePdfButton: estado de geração, sucesso e erro. */
+  const runPdf = async (generate: () => Promise<void>) => {
+    if (isGenerating) return;
+    setIsGenerating(true);
+    setJustGenerated(false);
+    setPdfError(null);
+    try {
+      await generate();
+      setJustGenerated(true);
+      setTimeout(() => setJustGenerated(false), 2200);
+    } catch (e) {
+      setPdfError(e instanceof Error ? e.message : 'Não foi possível gerar o PDF. Tente novamente.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
 
   const handleGeneratePDF = async () => {
     if (!isBudgetSaved) {
@@ -49,36 +74,72 @@ export default function BudgetSavePdfActions({
     const saved = await onSave();
     if (saved === false) return;
     setShowSaveFirstModal(false);
-    await onGeneratePDF();
+    await runPdf(onGeneratePDF);
   };
+
+  const handleSaveClick = async () => {
+    if (saveDisabled) {
+      onSaveBlocked?.();
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await onSave();
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handlePdfClick = () => {
+    if (isGenerating) return;
+    if (pdfDisabled) {
+      onPdfBlocked?.();
+      return;
+    }
+    if (!isBudgetSaved) {
+      // Pede para salvar antes; não mostra "PDF gerado" só por abrir o aviso.
+      void handleGeneratePDF();
+      return;
+    }
+    void runPdf(handleGeneratePDF);
+  };
+
+  const pdfIsPrimary = savedLabel;
 
   return (
     <>
-      <div className="flex flex-col gap-2">
-        <PageButton
-          variant="secondary"
-          className="w-full"
-          disabled={false}
-          icon={savedLabel ? <CheckCircle2 size={16} /> : <Save size={16} />}
-          onClick={() => {
-            if (saveDisabled) {
-              onSaveBlocked?.();
-              return;
-            }
-            void onSave();
-          }}
-          style={saveDisabled ? { opacity: 0.55 } : undefined}
-        >
-          {savedLabel ? 'Orçamento salvo' : 'Salvar orçamento'}
-        </PageButton>
-        <GeneratePdfButton
-          size="sm"
-          disabled={pdfDisabled}
-          onBlockedClick={onPdfBlocked}
-          onGenerate={handleGeneratePDF}
-          label={pdfLabel}
-          className="shadow-lg"
-        />
+      <div className="space-y-2">
+        <div className="grid grid-cols-1 gap-2">
+          <Button
+            variant={pdfIsPrimary ? 'secondary' : 'primary'}
+            size="lg"
+            fullWidth
+            loading={isSaving}
+            icon={savedLabel ? <CheckCircle2 className="text-emerald-400" /> : <Save />}
+            onClick={() => void handleSaveClick()}
+            aria-disabled={saveDisabled || undefined}
+            className={cn(saveDisabled && 'opacity-60')}
+          >
+            {savedLabel ? 'Orçamento salvo' : 'Salvar orçamento'}
+          </Button>
+          <Button
+            variant={pdfIsPrimary ? 'primary' : 'secondary'}
+            size="lg"
+            fullWidth
+            loading={isGenerating}
+            icon={justGenerated ? <CheckCircle2 /> : <FileDown />}
+            onClick={handlePdfClick}
+            aria-disabled={pdfDisabled || undefined}
+            className={cn(pdfDisabled && 'opacity-60')}
+          >
+            {isGenerating ? 'Gerando…' : justGenerated ? 'PDF gerado' : pdfLabel}
+          </Button>
+        </div>
+        {pdfError && (
+          <p className="text-xs text-red-400 text-center leading-snug" role="alert">
+            {pdfError}
+          </p>
+        )}
       </div>
 
       <BudgetSaveBeforePdfModal

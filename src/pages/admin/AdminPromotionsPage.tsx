@@ -1,27 +1,55 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Megaphone, Plus } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  CalendarClock,
+  CalendarRange,
+  CalendarX2,
+  CirclePause,
+  LayoutList,
+  Megaphone,
+  Pause,
+  Play,
+  Plus,
+  Radio,
+  X,
+} from 'lucide-react';
 import { promotionService } from '../../services/promotionService';
 import { Promotion } from '../../types';
 import { ROUTES } from '../../routes/paths';
 import { cn } from '../../lib/utils';
+import { Alert, Badge, Button, buttonClass, Card, EmptyState, Skeleton, Tabs } from '../../components/ui';
+import { promotionPeriodLabel, promotionStatus } from './PromotionForm';
 
-function formatDate(iso?: string): string {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('pt-BR');
+/** Abas pela situação que promotionStatus calcula (No ar, Agendada, Encerrada, Inativa). */
+type StatusTab = 'todas' | 'no-ar' | 'agendadas' | 'encerradas' | 'inativas';
+
+const STATUS_TABS: { value: StatusTab; label: string; icon: ReactNode; status?: string }[] = [
+  { value: 'todas', label: 'Todas', icon: <LayoutList /> },
+  { value: 'no-ar', label: 'No ar', icon: <Radio />, status: 'No ar' },
+  { value: 'agendadas', label: 'Agendadas', icon: <CalendarClock />, status: 'Agendada' },
+  { value: 'encerradas', label: 'Encerradas', icon: <CalendarX2 />, status: 'Encerrada' },
+  { value: 'inativas', label: 'Inativas', icon: <CirclePause />, status: 'Inativa' },
+];
+
+function matchesStatusTab(promotion: Promotion, tab: StatusTab): boolean {
+  const status = STATUS_TABS.find((t) => t.value === tab)?.status;
+  return !status || promotionStatus(promotion).label === status;
 }
 
-function periodLabel(promotion: Promotion): string {
-  if (!promotion.startsAt && !promotion.endsAt) return 'Sempre';
-  if (promotion.startsAt && promotion.endsAt) {
-    return `${formatDate(promotion.startsAt)} – ${formatDate(promotion.endsAt)}`;
-  }
-  if (promotion.startsAt) return `A partir de ${formatDate(promotion.startsAt)}`;
-  return `Até ${formatDate(promotion.endsAt)}`;
+/** Ícone das abas só a partir do tablet: no celular as abas precisam caber. */
+function TabIcon({ children }: { children: ReactNode }) {
+  return <span className="hidden sm:inline-flex">{children}</span>;
 }
 
 export default function AdminPromotionsPage() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const statusParam = searchParams.get('situacao');
+  const statusTab: StatusTab = STATUS_TABS.some((t) => t.value === statusParam)
+    ? (statusParam as StatusTab)
+    : 'todas';
+  const setStatusTab = (next: StatusTab) =>
+    setSearchParams(next === 'todas' ? {} : { situacao: next }, { replace: true });
   const [items, setItems] = useState<Promotion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +72,16 @@ export default function AdminPromotionsPage() {
     void load();
   }, [load]);
 
+  const statusCounts = useMemo(
+    () =>
+      Object.fromEntries(
+        STATUS_TABS.map((t) => [t.value, items.filter((p) => matchesStatusTab(p, t.value)).length]),
+      ) as Record<StatusTab, number>,
+    [items],
+  );
+  const visibleItems = items.filter((p) => matchesStatusTab(p, statusTab));
+  const activeTab = STATUS_TABS.find((t) => t.value === statusTab)!;
+
   const handleToggleActive = async (promotion: Promotion) => {
     setTogglingId(promotion.id);
     try {
@@ -58,94 +96,135 @@ export default function AdminPromotionsPage() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <Link
-          to={ROUTES.admin.promotionNew}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-sm font-semibold transition-colors w-fit"
-        >
-          <Plus size={18} />
+      {/* Situação em abas segmentadas: o menu do admin, logo acima, já usa abas sublinhadas. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        {(loading || items.length > 0) && (
+          <Tabs<StatusTab>
+            variant="segmented"
+            aria-label="Filtrar por situação"
+            value={statusTab}
+            onChange={setStatusTab}
+            className="self-start min-w-0 sm:self-auto"
+            items={STATUS_TABS.map((t) => ({
+              value: t.value,
+              label: t.label,
+              icon: <TabIcon>{t.icon}</TabIcon>,
+              count: loading ? undefined : statusCounts[t.value],
+            }))}
+          />
+        )}
+        <Link to={ROUTES.admin.promotionNew} className={buttonClass('primary', 'md', 'max-sm:w-full sm:ml-auto')}>
+          <Plus />
           Nova promoção
         </Link>
       </div>
 
-      {error && (
-        <p className="text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl p-4">
-          {error}
-        </p>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
 
-      <p className="text-xs text-slate-500 font-mono">
-        {items.length} promoç{items.length !== 1 ? 'ões' : 'ão'}
-      </p>
-
-      <div className="overflow-x-auto rounded-xl border border-slate-800">
-        <table className="w-full min-w-[640px] text-left text-sm">
-          <thead>
-            <tr className="bg-slate-900/80 border-b border-slate-800">
-              <th className="px-4 py-3 text-[10px] font-mono uppercase text-slate-500">Banner</th>
-              <th className="px-4 py-3 text-[10px] font-mono uppercase text-slate-500">Título</th>
-              <th className="px-4 py-3 text-[10px] font-mono uppercase text-slate-500">Período</th>
-              <th className="px-4 py-3 text-[10px] font-mono uppercase text-slate-500">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={4} className="px-4 py-8 text-center text-slate-500">
-                  Carregando...
-                </td>
-              </tr>
-            ) : items.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="px-4 py-10 text-center text-slate-500">
-                  <div className="flex flex-col items-center gap-2">
-                    <Megaphone size={22} className="text-slate-700" />
-                    Nenhuma promoção cadastrada
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              items.map((p) => (
-                <tr
-                  key={p.id}
-                  onClick={() => navigate(ROUTES.admin.promotion(p.id))}
-                  className="border-b border-slate-800/80 hover:bg-slate-900/60 cursor-pointer transition-colors"
-                >
-                  <td className="px-4 py-2.5">
+      {loading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Card key={i} className="overflow-hidden">
+              <Skeleton className="aspect-[1200/628] w-full rounded-none" />
+              <div className="p-4 space-y-2">
+                <Skeleton className="h-4 w-2/3" />
+                <Skeleton className="h-3 w-1/3" />
+              </div>
+            </Card>
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<Megaphone />}
+            title="Nenhuma promoção cadastrada"
+            action={
+              <Link to={ROUTES.admin.promotionNew} className={buttonClass('primary')}>
+                <Plus />
+                Nova promoção
+              </Link>
+            }
+          />
+        </Card>
+      ) : visibleItems.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={activeTab.icon}
+            title={`Nenhuma promoção ${(activeTab.status ?? '').toLowerCase()}`}
+            action={
+              <Button icon={<X />} onClick={() => setStatusTab('todas')}>
+                Limpar filtros
+              </Button>
+            }
+          />
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+          {visibleItems.map((p) => {
+            const status = promotionStatus(p);
+            return (
+              <Card
+                key={p.id}
+                role="link"
+                tabIndex={0}
+                onClick={() => navigate(ROUTES.admin.promotion(p.id))}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') navigate(ROUTES.admin.promotion(p.id));
+                }}
+                className="group overflow-hidden cursor-pointer transition-colors hover:border-slate-700 focus-visible:outline-2 focus-visible:outline-brand-500"
+              >
+                <div className="relative aspect-[1200/628] bg-slate-950 border-b border-slate-800">
+                  {p.bannerDesktopUrl ? (
                     <img
                       src={p.bannerDesktopUrl}
-                      alt={p.title}
-                      className="w-16 h-9 object-cover rounded-md border border-slate-800"
-                    />
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="font-medium text-white">{p.title}</p>
-                  </td>
-                  <td className="px-4 py-3 text-slate-400 text-xs">{periodLabel(p)}</td>
-                  <td className="px-4 py-3">
-                    <button
-                      type="button"
-                      disabled={togglingId === p.id}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void handleToggleActive(p);
-                      }}
+                      alt=""
                       className={cn(
-                        'text-[10px] font-mono uppercase px-2.5 py-1 rounded-full border transition-colors disabled:opacity-50',
-                        p.isActive
-                          ? 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20'
-                          : 'text-slate-500 border-slate-700 bg-slate-900/50 hover:bg-slate-800',
+                        'absolute inset-0 size-full object-cover transition-opacity',
+                        status.tone !== 'success' && 'opacity-60',
                       )}
-                    >
-                      {p.isActive ? 'Ativo' : 'Inativo'}
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+                    />
+                  ) : (
+                    <div className="absolute inset-0 grid place-items-center text-slate-600">
+                      <Megaphone size={22} />
+                    </div>
+                  )}
+                  <div className="absolute left-3 top-3">
+                    <Badge tone={status.tone} dot className="bg-slate-950/85">
+                      {status.label}
+                    </Badge>
+                  </div>
+                </div>
+
+                <div className="flex items-start justify-between gap-3 p-4">
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-medium text-white truncate group-hover:text-brand-300 transition-colors">
+                      {p.title}
+                    </p>
+                    <p className="flex items-center gap-1.5 text-xs text-slate-400">
+                      <CalendarRange size={13} className="shrink-0 text-slate-500" />
+                      {promotionPeriodLabel(p)}
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={togglingId === p.id}
+                    icon={p.isActive ? <Pause /> : <Play />}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleToggleActive(p);
+                    }}
+                    onKeyDown={(e) => e.stopPropagation()}
+                    title={p.isActive ? 'Desativar promoção' : 'Ativar promoção'}
+                  >
+                    {p.isActive ? 'Desativar' : 'Ativar'}
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

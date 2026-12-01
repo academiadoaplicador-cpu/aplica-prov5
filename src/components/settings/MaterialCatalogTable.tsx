@@ -1,9 +1,18 @@
-import { Trash2, Pencil } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Material } from '../../types';
 import { formatCurrency } from '../../lib/utils';
-import DataTable, { type DataTableColumn } from './DataTable';
+import Badge from '../ui/Badge';
+import DataTable, { RowActions, type DataTableColumn, type DataTableFilterProps } from './DataTable';
 
-interface MaterialCatalogTableProps {
+/** Busca da lista de materiais (termo já em minúsculas). A página usa para as contagens dos filtros. */
+export function materialMatchesSearch(m: Material, q: string): boolean {
+  return [m.name, m.brand, m.line, m.type, m.colorTexture, m.recommendedFor.join(' ')]
+    .join(' ')
+    .toLowerCase()
+    .includes(q);
+}
+
+interface MaterialCatalogTableProps extends DataTableFilterProps {
   materials: Material[];
   /** Material recém-salvo, destacado na lista. */
   highlightId: string | null;
@@ -12,6 +21,8 @@ interface MaterialCatalogTableProps {
   /** Seleção para a edição de preços em massa. */
   selectedIds: Set<string>;
   onToggleSelect: (id: string) => void;
+  /** Ações de seleção à direita do contador. */
+  actions?: ReactNode;
 }
 
 export default function MaterialCatalogTable({
@@ -21,12 +32,15 @@ export default function MaterialCatalogTable({
   onRemove,
   selectedIds,
   onToggleSelect,
+  actions,
+  ...filterProps
 }: MaterialCatalogTableProps) {
   const columns: DataTableColumn<Material>[] = [
     {
       id: 'select',
       header: '',
-      className: 'w-10',
+      className: 'w-10 pr-0',
+      mobile: 'leading',
       cell: (m) => (
         <input
           type="checkbox"
@@ -34,15 +48,16 @@ export default function MaterialCatalogTable({
           checked={selectedIds.has(m.id)}
           onClick={(e) => e.stopPropagation()}
           onChange={() => onToggleSelect(m.id)}
-          className="h-4 w-4 accent-emerald-600 cursor-pointer"
+          className="size-4 rounded accent-brand-500 cursor-pointer align-middle max-md:size-5"
         />
       ),
     },
     {
       id: 'name',
-      header: 'Nome / produto',
+      header: 'Material',
       sortable: true,
       sortValue: (m) => m.name,
+      mobile: 'title',
       cell: (m) => <span className="font-medium text-white">{m.name}</span>,
     },
     {
@@ -50,14 +65,17 @@ export default function MaterialCatalogTable({
       header: 'Marca',
       sortable: true,
       sortValue: (m) => m.brand,
-      cell: (m) => <span className="text-slate-400">{m.brand}</span>,
+      mobile: 'subtitle',
+      className: 'whitespace-nowrap',
+      cell: (m) => <span className="text-slate-300">{m.brand}</span>,
     },
     {
       id: 'line',
       header: 'Linha',
       sortable: true,
       sortValue: (m) => m.line,
-      className: 'hidden sm:table-cell',
+      className: 'hidden xl:table-cell',
+      mobile: 'hidden',
       cell: (m) => <span className="text-slate-400">{m.line}</span>,
     },
     {
@@ -65,19 +83,21 @@ export default function MaterialCatalogTable({
       header: 'Tipo',
       sortable: true,
       sortValue: (m) => m.type,
-      cell: (m) => (
-        <span className="text-[10px] font-mono uppercase px-2 py-0.5 rounded-md bg-slate-800 text-indigo-300">
-          {m.type}
-        </span>
-      ),
+      mobile: 'badge',
+      cell: (m) => <Badge>{m.type}</Badge>,
     },
     {
       id: 'color',
       header: 'Cor',
       sortable: true,
       sortValue: (m) => m.colorTexture,
-      className: 'hidden sm:table-cell',
-      cell: (m) => <span className="text-slate-400 truncate max-w-[120px] block">{m.colorTexture}</span>,
+      className: 'hidden lg:table-cell',
+      cell: (m) => (
+        <span className="text-slate-400 truncate max-w-[160px] block" title={m.colorTexture}>
+          {m.colorTexture || '—'}
+        </span>
+      ),
+      mobileCell: (m) => <span className="break-words">{m.colorTexture || '—'}</span>,
     },
     {
       id: 'price',
@@ -85,52 +105,40 @@ export default function MaterialCatalogTable({
       sortable: true,
       sortValue: (m) => m.pricePerM2,
       align: 'right',
-      cell: (m) => (
-        <span className="font-mono text-emerald-400 tabular-nums">{formatCurrency(m.pricePerM2)}</span>
+      mobile: 'value',
+      className: 'whitespace-nowrap',
+      cell: (m) => <span className="font-medium text-slate-100 tabular-nums">{formatCurrency(m.pricePerM2)}</span>,
+      mobileCell: (m) => (
+        <>
+          <span className="block font-semibold text-white tabular-nums">{formatCurrency(m.pricePerM2)}</span>
+          <span className="block text-xs text-slate-500">por m²</span>
+        </>
       ),
     },
     {
       id: 'rec',
       header: 'Uso',
-      className: 'hidden xl:table-cell',
-      cell: (m) => (
-        <div className="flex flex-wrap gap-1 max-w-[140px]">
-          {m.recommendedFor.slice(0, 2).map((r) => (
-            <span key={r} className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              {r.slice(0, 4)}
-            </span>
-          ))}
-          {m.recommendedFor.length > 2 && (
-            <span className="text-[9px] text-slate-500">+{m.recommendedFor.length - 2}</span>
-          )}
-        </div>
-      ),
+      className: 'hidden 2xl:table-cell',
+      mobile: 'hidden',
+      cell: (m) =>
+        m.recommendedFor.length === 0 ? (
+          <span className="text-slate-600">—</span>
+        ) : (
+          <span className="inline-flex items-center gap-1" title={m.recommendedFor.join(', ')}>
+            <Badge>{m.recommendedFor[0]}</Badge>
+            {m.recommendedFor.length > 1 && (
+              <span className="text-xs text-slate-500 tabular-nums">+{m.recommendedFor.length - 1}</span>
+            )}
+          </span>
+        ),
     },
     {
       id: 'actions',
       header: '',
       align: 'right',
-      className: 'w-24',
-      cell: (m) => (
-        <div className="flex items-center justify-end gap-1">
-          <button
-            type="button"
-            onClick={() => onEdit(m.id)}
-            className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-400 hover:bg-indigo-500/10 transition-colors"
-            title="Editar"
-          >
-            <Pencil size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onRemove(m.id)}
-            className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
-            title="Excluir"
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
-      ),
+      className: 'w-20',
+      mobile: 'actions',
+      cell: (m) => <RowActions label={m.name} onEdit={() => onEdit(m.id)} onRemove={() => onRemove(m.id)} />,
     },
   ];
 
@@ -142,15 +150,12 @@ export default function MaterialCatalogTable({
       onSelectRow={(id) => id && onEdit(id)}
       highlightId={highlightId}
       defaultSort={{ columnId: 'name', direction: 'asc' }}
-      searchPlaceholder="Buscar material, marca, linha..."
-      filterRow={(m, q) =>
-        [m.name, m.brand, m.line, m.type, m.colorTexture, m.recommendedFor.join(' ')]
-          .join(' ')
-          .toLowerCase()
-          .includes(q)
-      }
-      emptyMessage="Nenhum material na lista."
+      searchPlaceholder="Buscar material, marca, linha ou cor…"
+      filterRow={materialMatchesSearch}
+      emptyMessage="Nenhum material com esses filtros."
       itemLabel="materiais"
+      actions={actions}
+      {...filterProps}
     />
   );
 }

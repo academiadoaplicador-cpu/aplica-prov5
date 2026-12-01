@@ -1,16 +1,19 @@
-import { type ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { Navigate, Outlet } from 'react-router-dom';
 import { User } from '../../types';
 import { ROUTES } from '../../routes/paths';
-import DashboardOverview from '../DashboardOverview';
-import CostsOverview from '../CostsOverview';
-import BudgetHistory from '../BudgetHistory';
-import ProfileView from '../ProfileView';
-import CatalogPage from '../../pages/CatalogPage';
-import AppliancesPage from '../../pages/AppliancesPage';
-import VehiclesPage from '../../pages/VehiclesPage';
-import GuiaTecnicoPage from '../../pages/GuiaTecnicoPage';
-import RegionRequestsPage from '../../pages/RegionRequestsPage';
+import RouteFallback from '../../routes/RouteFallback';
+import {
+  AppliancesPage,
+  BudgetHistory,
+  CatalogPage,
+  CostsOverview,
+  DashboardOverview,
+  GuiaTecnicoPage,
+  ProfileView,
+  RegionRequestsPage,
+  VehiclesPage,
+} from '../../routes/lazyPages';
 
 interface AppStaticRoutesProps {
   path: string;
@@ -68,7 +71,10 @@ export default function AppStaticRoutes({ path, user }: AppStaticRoutesProps) {
     return (
       <AdminOnly user={user}>
         <div key={path}>
-          <Outlet />
+          {/* AdminLayout é carregado sob demanda; as páginas têm Suspense próprio (App.tsx). */}
+          <Suspense fallback={<RouteFallback />}>
+            <Outlet />
+          </Suspense>
         </div>
       </AdminOnly>
     );

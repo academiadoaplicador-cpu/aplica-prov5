@@ -74,6 +74,14 @@ export interface FinancialSettings {
   fixedCosts: number;
   /** Condições de pagamento que os novos orçamentos trazem preenchidas. */
   paymentTerms?: PaymentTerms;
+  /** Validade do orçamento em dias corridos (1–365; padrão 10). */
+  quoteValidityDays?: number;
+  /** Garantia da aplicação em meses (0–120; padrão 6; 0 = sem garantia). */
+  warrantyMonths?: number;
+  /** Prazo de execução no PDF (padrão "a combinar conforme a agenda"). */
+  executionTerms?: string;
+  /** Termos adicionais do PDF, um por linha. */
+  extraTerms?: string;
 }
 
 export interface BudgetPiece {
@@ -405,6 +413,15 @@ export interface PaginatedResponse<T> {
   limit: number;
   total: number;
   totalPages: number;
+  /**
+   * Listas do admin: quantos itens há em cada situação (chave = valor do filtro, `all` = todos),
+   * com os demais filtros aplicados, mas sem o de situação.
+   */
+  counts?: Record<string, number>;
+  /** Orçamentos do admin: contagem por tipo (`all`, `Automotivo`, `Decorativo`) sem o filtro de tipo. */
+  typeCounts?: Record<string, number>;
+  /** Orçamentos do admin: soma do valor de todos os itens filtrados (não só da página). */
+  totalValue?: number;
 }
 
 export interface AdminCreateUserPayload {

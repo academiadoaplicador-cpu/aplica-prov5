@@ -5,6 +5,7 @@ import { User } from '../../types';
 import { ROUTES } from '../../routes/paths';
 import { databaseService } from '../../services/databaseService';
 import { cn } from '../../lib/utils';
+import ThemeToggle from '../ThemeToggle';
 
 interface ClientLayoutProps {
   user: User;
@@ -110,6 +111,7 @@ export default function ClientLayout({ user, onLogout }: ClientLayoutProps) {
           <p className="px-3 pb-3 text-xs text-slate-600 truncate" title={user.email}>
             {user.email}
           </p>
+          <ThemeToggle variant="row" />
           <button
             type="button"
             onClick={() => void handleLogout()}
@@ -138,6 +140,7 @@ export default function ClientLayout({ user, onLogout }: ClientLayoutProps) {
               Olá, {firstName}
             </p>
           </div>
+          <ThemeToggle className="size-9" />
           <button
             type="button"
             onClick={() => void handleLogout()}

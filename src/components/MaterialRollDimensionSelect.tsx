@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { useEffect, useId } from 'react';
+import { Field, Select } from './ui/Field';
 import { Material } from '../types';
 import { cn } from '../lib/utils';
 import {
@@ -14,6 +14,7 @@ interface MaterialRollDimensionSelectProps {
   selectedLength: number | null;
   onSelectWidth: (width: number) => void;
   onSelectLength: (length: number) => void;
+  /** Mantido por compatibilidade (o destaque é sempre a cor da marca). */
   accent?: 'indigo' | 'emerald';
   className?: string;
 }
@@ -24,10 +25,12 @@ export default function MaterialRollDimensionSelect({
   selectedLength,
   onSelectWidth,
   onSelectLength,
-  accent = 'indigo',
   className,
 }: MaterialRollDimensionSelectProps) {
   const { widths, lengths } = getMaterialRollOptions(material);
+  const baseId = `roll-${useId().replace(/:/g, '')}`;
+  const widthId = `${baseId}-width`;
+  const lengthId = `${baseId}-length`;
 
   useEffect(() => {
     if (!material) return;
@@ -39,86 +42,74 @@ export default function MaterialRollDimensionSelect({
 
   if (!material || (widths.length === 0 && lengths.length === 0)) return null;
 
-  const focusRing =
-    accent === 'emerald' ? 'focus:ring-emerald-500' : 'focus:ring-indigo-500';
-
   const showWidthSelect = widths.length > 1;
   const showLengthSelect = lengths.length > 1;
+  const fmt = (value: number | undefined) => (value === undefined ? '—' : value.toFixed(2).replace('.', ','));
 
   if (!showWidthSelect && !showLengthSelect) {
     return (
-      <div className={cn('rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2 text-[10px] text-slate-500', className)}>
-        Rolo: {formatRollOptionList(widths)} × {formatRollOptionList(lengths)}
+      <div
+        className={cn(
+          'flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2.5 text-sm',
+          className,
+        )}
+      >
+        <span className="text-slate-400">Rolo</span>
+        <span className="text-slate-200 tabular-nums">
+          {formatRollOptionList(widths)} × {formatRollOptionList(lengths)}
+        </span>
       </div>
     );
   }
 
-  return (
-    <div className={cn('space-y-3 rounded-lg border border-slate-800 bg-slate-950/40 p-3', className)}>
-      <p className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-        Formato do rolo
-      </p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="space-y-1">
-          <label className="text-[10px] uppercase font-mono text-slate-500 ml-1">Largura</label>
-          {showWidthSelect ? (
-            <div className="relative">
-              <select
-                value={selectedWidth ?? widths[0]}
-                onChange={(e) => onSelectWidth(parseFloat(e.target.value))}
-                className={cn(
-                  'w-full h-10 bg-slate-950 border border-slate-800 rounded-lg px-3 text-base sm:text-sm text-white appearance-none font-mono',
-                  focusRing,
-                )}
-              >
-                {widths.map((w) => (
-                  <option key={w} value={w}>
-                    {w.toFixed(2).replace('.', ',')} m
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                size={14}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none"
-              />
-            </div>
-          ) : (
-            <p className="h-10 flex items-center px-3 text-sm font-mono text-slate-300">
-              {widths[0]?.toFixed(2).replace('.', ',')} m
-            </p>
-          )}
-        </div>
+  const staticValue = (text: string) => (
+    <p className="h-10 flex items-center rounded-lg border border-slate-800 bg-slate-950/30 px-3 text-sm text-slate-300 tabular-nums">
+      {text}
+    </p>
+  );
 
-        <div className="space-y-1">
-          <label className="text-[10px] uppercase font-mono text-slate-500 ml-1">Comprimento</label>
-          {showLengthSelect ? (
-            <div className="relative">
-              <select
-                value={selectedLength ?? lengths[0]}
-                onChange={(e) => onSelectLength(parseFloat(e.target.value))}
-                className={cn(
-                  'w-full h-10 bg-slate-950 border border-slate-800 rounded-lg px-3 text-base sm:text-sm text-white appearance-none font-mono',
-                  focusRing,
-                )}
-              >
-                {lengths.map((l) => (
-                  <option key={l} value={l}>
-                    {l.toFixed(2).replace('.', ',')} m
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                size={14}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 pointer-events-none"
-              />
-            </div>
+  return (
+    <fieldset className={cn('min-w-0', className)}>
+      <legend className="mb-1.5 text-sm font-medium text-slate-300">Formato do rolo</legend>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label={<span className="text-xs font-normal text-slate-400">Largura</span>} htmlFor={widthId}>
+          {showWidthSelect ? (
+            <Select
+              id={widthId}
+              value={selectedWidth ?? widths[0]}
+              onChange={(e) => onSelectWidth(parseFloat(e.target.value))}
+              className="tabular-nums"
+            >
+              {widths.map((w) => (
+                <option key={w} value={w}>
+                  {fmt(w)} m
+                </option>
+              ))}
+            </Select>
           ) : (
-            <p className="h-10 flex items-center px-3 text-sm font-mono text-slate-300">
-              {lengths[0]?.toFixed(2).replace('.', ',')} m
-            </p>
+            staticValue(`${fmt(widths[0])} m`)
           )}
-        </div>
+        </Field>
+
+        <Field label={<span className="text-xs font-normal text-slate-400">Comprimento</span>} htmlFor={lengthId}>
+          {showLengthSelect ? (
+            <Select
+              id={lengthId}
+              value={selectedLength ?? lengths[0]}
+              onChange={(e) => onSelectLength(parseFloat(e.target.value))}
+              className="tabular-nums"
+            >
+              {lengths.map((l) => (
+                <option key={l} value={l}>
+                  {fmt(l)} m
+                </option>
+              ))}
+            </Select>
+          ) : (
+            staticValue(`${fmt(lengths[0])} m`)
+          )}
+        </Field>
       </div>
-    </div>
+    </fieldset>
   );
 }

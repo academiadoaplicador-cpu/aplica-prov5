@@ -3,6 +3,7 @@ import { LogOut } from 'lucide-react';
 import { User } from '../../types';
 import { ROUTES } from '../../routes/paths';
 import { databaseService } from '../../services/databaseService';
+import ThemeToggle from '../ThemeToggle';
 
 /** Área do fornecedor: hoje é uma página só (o próprio cadastro). */
 export default function SupplierLayout({ user, onLogout }: { user: User; onLogout: () => void }) {
@@ -32,6 +33,7 @@ export default function SupplierLayout({ user, onLogout }: { user: User; onLogou
         <span className="hidden sm:block text-xs text-slate-500 truncate max-w-[16rem]" title={user.email}>
           {user.email}
         </span>
+        <ThemeToggle className="size-9" />
         <button
           type="button"
           onClick={() => void handleLogout()}

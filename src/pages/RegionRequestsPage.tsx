@@ -1,32 +1,54 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
+  CalendarCheck,
   Check,
   Clock,
   FileText,
+  Inbox,
+  Layers,
   Loader2,
   Lock,
   MapPin,
   MessageCircle,
+  MessageSquareText,
   Phone,
+  PowerOff,
   RefreshCw,
+  Ruler,
   ShieldOff,
+  Timer,
   TimerOff,
+  UserRound,
   Wrench,
   X,
 } from 'lucide-react';
 import {
   PROPOSAL_BUDGET_STATUS,
-  ProposalStatus,
   RegionRequestsResponse,
   ServiceRequest,
   ServiceRequestProposal,
 } from '../types';
 import ProposalPanel from '../components/marketplace/ProposalPanel';
 import RequestItemsList from '../components/marketplace/RequestItemsList';
+import {
+  Alert,
+  Badge,
+  Button,
+  buttonClass,
+  Card,
+  EmptyState,
+  PageHeader,
+  Skeleton,
+  Tabs,
+  Textarea,
+  type Tone,
+} from '../components/ui';
 import { applicatorService } from '../services/applicatorService';
 import { formatCurrency, cn } from '../lib/utils';
 import { buildWhatsAppUrl, parseStoredPhone } from '../utils/phone';
+import { ROUTES } from '../routes/paths';
 
 function hoursLeft(expiresAt: string): string {
   const ms = new Date(expiresAt).getTime() - Date.now();
@@ -36,7 +58,34 @@ function hoursLeft(expiresAt: string): string {
   return `${Math.max(1, Math.round(ms / 60_000))} min para aceitar`;
 }
 
+type RequestsTab = 'aceitar' | 'aceitos' | 'expirados';
+const TABS: RequestsTab[] = ['aceitar', 'aceitos', 'expirados'];
+
+/** Em que pé está um pedido que você aceitou. */
+type AcceptedStage = 'enviar' | 'aguardando' | 'fechado' | 'recusado' | 'encerrado';
+type StageFilter = AcceptedStage | 'todos';
+
+const STAGE_ORDER: AcceptedStage[] = ['enviar', 'aguardando', 'fechado', 'recusado', 'encerrado'];
+
+const STAGE_LABEL: Record<AcceptedStage, { badge: string; filter: string; tone: Tone }> = {
+  enviar: { badge: 'Enviar valor', filter: 'Enviar valor', tone: 'warning' },
+  aguardando: { badge: 'Aguardando cliente', filter: 'Aguardando cliente', tone: 'info' },
+  fechado: { badge: 'Fechado', filter: 'Fechados', tone: 'success' },
+  recusado: { badge: 'Cliente recusou', filter: 'Recusados', tone: 'danger' },
+  encerrado: { badge: 'Encerrado', filter: 'Encerrados', tone: 'neutral' },
+};
+
+function acceptedStage(request: ServiceRequest): AcceptedStage {
+  if (request.proposal?.status === 'Aceita') return 'fechado';
+  if (request.proposal?.status === 'Recusada') return 'recusado';
+  if (request.proposal?.status === 'Enviada') return 'aguardando';
+  return request.status === 'Aceito' ? 'enviar' : 'encerrado';
+}
+
 export default function RegionRequestsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('aba');
+  const [stageFilter, setStageFilter] = useState<StageFilter>('todos');
   const [data, setData] = useState<RegionRequestsResponse | null>(null);
   const [accepted, setAccepted] = useState<ServiceRequest[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,6 +169,8 @@ export default function RegionRequestsPage() {
       await applicatorService.acceptRequest(id);
       await load();
       setProposalOpenId(id);
+      setStageFilter('todos');
+      setSearchParams({ aba: 'aceitos' }, { replace: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Não foi possível aceitar');
       await load();
@@ -154,277 +205,440 @@ export default function RegionRequestsPage() {
     }
   };
 
+  const openCount = data?.eligible ? data.items.length : 0;
+  const blocked = data?.eligible ? data.blocked : [];
+  const blockedCount = blocked.length;
+
+  // Sem aba na URL: abre onde há algo para fazer.
+  const tab: RequestsTab =
+    tabParam && (TABS as string[]).includes(tabParam)
+      ? (tabParam as RequestsTab)
+      : openCount === 0 && accepted.length > 0
+        ? 'aceitos'
+        : 'aceitar';
+  const setTab = (next: RequestsTab) => setSearchParams({ aba: next }, { replace: true });
+
+  const stageCounts = useMemo(() => {
+    const counts: Record<AcceptedStage, number> = { enviar: 0, aguardando: 0, fechado: 0, recusado: 0, encerrado: 0 };
+    accepted.forEach((r) => {
+      counts[acceptedStage(r)] += 1;
+    });
+    return counts;
+  }, [accepted]);
+
+  const visibleAccepted = useMemo(
+    () =>
+      accepted
+        .filter((r) => stageFilter === 'todos' || acceptedStage(r) === stageFilter)
+        // O que pede ação primeiro: enviar valor, depois aguardando, fechados…
+        .sort((a, b) => STAGE_ORDER.indexOf(acceptedStage(a)) - STAGE_ORDER.indexOf(acceptedStage(b))),
+    [accepted, stageFilter],
+  );
+
+  // Filtro que ficou vazio (ex.: o último "Enviar valor" foi enviado) volta para "Todos".
+  useEffect(() => {
+    if (stageFilter !== 'todos' && stageCounts[stageFilter] === 0) setStageFilter('todos');
+  }, [stageFilter, stageCounts]);
+
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20 text-slate-500">
-        <Loader2 size={20} className="animate-spin" />
+      <div className="space-y-6" aria-busy="true" aria-label="Carregando pedidos">
+        <div className="space-y-2">
+          <Skeleton className="h-7 w-40" />
+          <Skeleton className="h-4 w-full max-w-md" />
+        </div>
+        {[0, 1].map((i) => (
+          <Card key={i} className="p-5 space-y-4">
+            <div className="flex justify-between gap-4">
+              <Skeleton className="h-5 w-1/2" />
+              <Skeleton className="h-5 w-24" />
+            </div>
+            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-10 w-full" />
+          </Card>
+        ))}
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <header className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Pedidos</h1>
-          <p className="mt-1 text-sm text-slate-500 max-w-lg">
-            Clientes da sua cidade que pediram orçamento. O primeiro que aceitar fica com o
-            serviço e tem 1 hora para enviar o valor exato.
-          </p>
-          {data?.city && (
-            <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-slate-500 font-mono">
-              <MapPin size={13} />
+    <div className="space-y-8">
+      <PageHeader
+        title="Pedidos"
+        description="O primeiro aplicador que aceitar fica com o serviço e tem 1 hora para enviar o valor exato."
+        eyebrow={
+          data?.city ? (
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin size={14} className="text-slate-500" />
               {data.city}/{data.stateCode}
-            </p>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setRefreshing(true);
-              void load();
-            }}
-            aria-label="Atualizar"
-            className="p-2.5 rounded-xl border border-slate-800 text-slate-400 hover:text-white hover:border-slate-700"
-          >
-            <RefreshCw size={16} className={refreshing ? 'animate-spin' : undefined} />
-          </button>
-          <AvailabilityToggle
-            available={available}
-            loading={togglingAvailability}
-            onToggle={() => void toggleAvailability()}
-          />
-        </div>
-      </header>
+            </span>
+          ) : undefined
+        }
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              size="icon"
+              onClick={() => {
+                setRefreshing(true);
+                void load();
+              }}
+              aria-label="Atualizar pedidos"
+              title="Atualizar"
+              className="max-sm:flex-none!"
+            >
+              <RefreshCw className={refreshing ? 'animate-spin' : undefined} />
+            </Button>
+            <AvailabilityToggle
+              available={available}
+              loading={togglingAvailability}
+              onToggle={() => void toggleAvailability()}
+            />
+          </>
+        }
+      />
 
       {error && (
-        <p className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">
+        <Alert tone="danger" title="Algo deu errado">
           {error}
-        </p>
+        </Alert>
       )}
 
-      {data && !data.eligible && <IneligibleNotice reason={data.reason} />}
+      <Tabs<RequestsTab>
+        aria-label="Filtrar pedidos"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: 'aceitar', label: 'Para aceitar', icon: <TabIcon><Inbox /></TabIcon>, count: openCount },
+          { value: 'aceitos', label: 'Aceitos', icon: <TabIcon><CalendarCheck /></TabIcon>, count: accepted.length },
+          ...(blockedCount > 0 || tab === 'expirados'
+            ? [{ value: 'expirados' as const, label: 'Expirados', icon: <TabIcon><TimerOff /></TabIcon>, count: blockedCount }]
+            : []),
+        ]}
+      />
 
-      {data?.eligible && (
-        <section className="space-y-3">
-          <h2 className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-            Abertos agora ({data.items.length})
-          </h2>
+      {tab === 'aceitar' && data && data.eligible === false && (
+        <IneligibleNotice
+          reason={data.reason}
+          action={
+            data.reason === 'offline' ? (
+              <Button
+                variant="success"
+                size="sm"
+                loading={togglingAvailability}
+                disabled={available === null}
+                onClick={() => void toggleAvailability()}
+              >
+                Ficar disponível
+              </Button>
+            ) : data.reason === 'sem-perfil' || data.reason === 'sem-regiao' ? (
+              <Link to={ROUTES.profile} className={buttonClass('secondary', 'sm')}>
+                Abrir perfil
+              </Link>
+            ) : undefined
+          }
+        />
+      )}
+
+      {tab === 'aceitar' && data?.eligible && (
+        <section aria-label="Pedidos para aceitar">
           {data.items.length === 0 ? (
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 px-6 py-12 text-center">
-              <p className="text-sm text-slate-500">
-                Nenhum pedido aberto em {data.city} no momento.
-              </p>
-            </div>
+            <Card>
+              <EmptyState
+                icon={<Inbox />}
+                title={`Nenhum pedido aberto em ${data.city} no momento`}
+                description="A lista se atualiza sozinha a cada 30 segundos."
+              />
+            </Card>
           ) : (
-            <ul className="space-y-3">
-              {data.items.map((request) => (
-                <li
-                  key={request.id}
-                  className="rounded-2xl border border-slate-800 bg-slate-900/60 p-5 space-y-4"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-white">{requestTitle(request)}</p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {request.clientName}
-                        {request.requestItems.length === 1 && ` · ${request.materialType}`} ·{' '}
-                        {request.estimatedM2} m² · cerca de {request.estimatedHours} h
-                      </p>
-                      <ClientSuppliedBadge request={request} />
-                    </div>
-                    <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-mono uppercase text-amber-400">
-                      <Clock size={12} />
-                      {hoursLeft(request.expiresAt)}
-                    </span>
-                  </div>
+            <ul className="space-y-4">
+              {data.items.map((request) => {
+                const msLeft = new Date(request.expiresAt).getTime() - now;
+                const deadlineTone = msLeft <= 3_600_000 ? 'danger' : 'warning';
+                return (
+                  <li key={request.id}>
+                    <Card className="overflow-hidden">
+                      <div className="p-4 sm:p-5 space-y-4">
+                        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                          <div className="min-w-0">
+                            <h3 className="text-base font-semibold text-white leading-snug break-words">
+                              {requestTitle(request)}
+                            </h3>
+                            <RequestMeta
+                              items={[
+                                request.clientName ? { icon: <UserRound />, text: request.clientName } : null,
+                                request.requestItems.length === 1
+                                  ? { icon: <Layers />, text: request.materialType }
+                                  : null,
+                                { icon: <Ruler />, text: `${request.estimatedM2} m²` },
+                                { icon: <Timer />, text: `cerca de ${request.estimatedHours} h de serviço` },
+                              ]}
+                            />
+                          </div>
+                          <Badge tone={deadlineTone} icon={<Clock />} size="md" className="self-start shrink-0">
+                            {hoursLeft(request.expiresAt)}
+                          </Badge>
+                        </div>
 
-                  <RequestItemsList request={request} />
+                        <ClientSuppliedBadge request={request} />
 
-                  {request.notes && (
-                    <p className="text-xs text-slate-400 bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2.5">
-                      {request.notes}
-                    </p>
-                  )}
+                        <RequestItemsList request={request} />
 
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
-                    <div>
-                      <p className="text-[10px] font-mono uppercase tracking-widest text-slate-600">
-                        Faixa mostrada ao cliente
-                      </p>
-                      <p className="text-sm font-bold text-white">
-                        {formatCurrency(request.priceMin)}
-                        <span className="mx-1.5 text-slate-600 font-normal">a</span>
-                        {formatCurrency(request.priceMax)}
-                      </p>
-                    </div>
-                    <div className="flex flex-col-reverse sm:flex-row gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openRefuse(request.id)}
-                        disabled={accepting !== null || refuseOpenId === request.id}
-                        className="flex items-center justify-center gap-2 h-11 px-4 rounded-xl border border-slate-800 text-sm text-slate-400 hover:text-red-300 hover:border-red-500/30 disabled:opacity-50 transition-colors"
-                      >
-                        <X size={16} />
-                        Recusar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleAccept(request.id)}
-                        disabled={accepting !== null}
-                        className="flex items-center justify-center gap-2 h-11 px-6 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-bold transition-colors"
-                      >
-                        {accepting === request.id ? (
-                          <Loader2 size={16} className="animate-spin" />
-                        ) : (
-                          <Check size={16} />
+                        {request.notes && (
+                          <figure className="rounded-lg border border-slate-800 bg-slate-950/50 px-3.5 py-3">
+                            <figcaption className="flex items-center gap-1.5 text-xs font-medium text-slate-400">
+                              <MessageSquareText size={14} />
+                              Observação do cliente
+                            </figcaption>
+                            <blockquote className="mt-1 text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words">
+                              {request.notes}
+                            </blockquote>
+                          </figure>
                         )}
-                        Aceitar pedido
-                      </button>
-                    </div>
-                  </div>
+                      </div>
 
-                  {refuseOpenId === request.id && (
-                    <RefusePanel
-                      message="Este pedido some do seu mural e continua disponível para os outros aplicadores da região."
-                      reason={refuseReason}
-                      onReasonChange={setRefuseReason}
-                      loading={refusing}
-                      onCancel={closeRefuse}
-                      onConfirm={() => void handleRefuse(request.id)}
-                    />
-                  )}
-                </li>
-              ))}
+                      <div className="flex flex-col gap-4 border-t border-slate-800/80 bg-slate-950/30 px-4 py-4 sm:px-5 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <p className="text-xs text-slate-400">Faixa mostrada ao cliente</p>
+                          <p className="text-lg font-semibold text-white tabular-nums">
+                            {formatCurrency(request.priceMin)}
+                            <span className="mx-1.5 text-sm font-normal text-slate-500">a</span>
+                            {formatCurrency(request.priceMax)}
+                          </p>
+                        </div>
+                        <div className="flex flex-col-reverse sm:flex-row gap-2 shrink-0">
+                          <Button
+                            variant="ghost"
+                            size="lg"
+                            icon={<X />}
+                            onClick={() => openRefuse(request.id)}
+                            disabled={accepting !== null || refuseOpenId === request.id}
+                            className="hover:text-red-300 hover:bg-red-500/10"
+                          >
+                            Recusar
+                          </Button>
+                          <Button
+                            variant="primary"
+                            size="lg"
+                            icon={<Check />}
+                            loading={accepting === request.id}
+                            onClick={() => void handleAccept(request.id)}
+                            disabled={accepting !== null}
+                            className="sm:px-6"
+                          >
+                            Aceitar pedido
+                          </Button>
+                        </div>
+                      </div>
+
+                      {refuseOpenId === request.id && (
+                        <div className="border-t border-slate-800/80 px-4 pb-4 sm:px-5">
+                          <RefusePanel
+                            message="Este pedido some do seu mural e continua disponível para os outros aplicadores da região."
+                            reason={refuseReason}
+                            onReasonChange={setRefuseReason}
+                            loading={refusing}
+                            onCancel={closeRefuse}
+                            onConfirm={() => void handleRefuse(request.id)}
+                          />
+                        </div>
+                      )}
+                    </Card>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
       )}
 
-      {data?.eligible && data.blocked.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-            Prazo de resposta expirado ({data.blocked.length})
-          </h2>
+      {tab === 'aceitos' && (
+        <section aria-label="Pedidos aceitos" className="space-y-4">
+          {accepted.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon={<CalendarCheck />}
+                title="Você ainda não aceitou nenhum pedido"
+                action={
+                  openCount > 0 ? (
+                    <Button variant="secondary" onClick={() => setTab('aceitar')}>
+                      Ver {openCount} {openCount === 1 ? 'pedido para aceitar' : 'pedidos para aceitar'}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </Card>
+          ) : (
+            <>
+          {STAGE_ORDER.filter((st) => stageCounts[st] > 0).length > 1 && (
+            <Tabs<StageFilter>
+              variant="segmented"
+              aria-label="Filtrar por etapa"
+              value={stageFilter}
+              onChange={setStageFilter}
+              items={[
+                { value: 'todos', label: 'Todos', count: accepted.length },
+                ...STAGE_ORDER.filter((st) => stageCounts[st] > 0).map((st) => ({
+                  value: st,
+                  label: STAGE_LABEL[st].filter,
+                  count: stageCounts[st],
+                })),
+              ]}
+            />
+          )}
+          <ul className="space-y-4">
+            {visibleAccepted.map((request) => (
+              <li key={request.id}>
+                <Card className="p-4 sm:p-5">
+                  <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                    <div className="min-w-0">
+                      <h3 className="text-base font-semibold text-white leading-snug break-words">
+                        {requestTitle(request)}
+                      </h3>
+                      <RequestMeta
+                        items={[
+                          request.client?.name ? { icon: <UserRound />, text: request.client.name } : null,
+                          request.client?.neighborhood ? { icon: <MapPin />, text: request.client.neighborhood } : null,
+                          request.acceptedAt
+                            ? {
+                                icon: <CalendarCheck />,
+                                text: `aceito em ${new Date(request.acceptedAt).toLocaleDateString('pt-BR')}`,
+                              }
+                            : null,
+                        ]}
+                      />
+                    </div>
+                    <Badge tone={STAGE_LABEL[acceptedStage(request)].tone} dot size="md" className="self-start shrink-0">
+                      {STAGE_LABEL[acceptedStage(request)].badge}
+                    </Badge>
+                  </div>
+
+                  <div className="mt-3 space-y-3">
+                    <ClientSuppliedBadge request={request} />
+                    <ClientContact request={request} />
+                  </div>
+
+                  {request.responseDeadline && (
+                    <ResponseDeadlineBanner deadline={request.responseDeadline} now={now} />
+                  )}
+
+                  {request.requestItems.length > 1 && (
+                    <div className="mt-4">
+                      <RequestItemsList request={request} showProposal />
+                    </div>
+                  )}
+
+                  {request.proposal && (
+                    <ProposalSummary
+                      proposal={request.proposal}
+                      itemCount={request.requestItems.length}
+                    />
+                  )}
+
+                  {request.status === 'Aceito' &&
+                    request.proposal?.status !== 'Aceita' &&
+                    (!request.budgetStatus || request.budgetStatus === PROPOSAL_BUDGET_STATUS) &&
+                    (refuseOpenId === request.id ? (
+                      <RefusePanel
+                        message="O pedido volta para os outros aplicadores da região e o orçamento gerado para você fica como cancelado. Você não verá mais este pedido."
+                        reason={refuseReason}
+                        onReasonChange={setRefuseReason}
+                        loading={refusing}
+                        onCancel={closeRefuse}
+                        onConfirm={() => void handleRefuse(request.id)}
+                      />
+                    ) : proposalOpenId === request.id ? (
+                      <ProposalPanel
+                        request={request}
+                        onCancel={() => setProposalOpenId(null)}
+                        onSent={async () => {
+                          setProposalOpenId(null);
+                          await load();
+                        }}
+                      />
+                    ) : (
+                      <div className="mt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 border-t border-slate-800/80 pt-4">
+                        <Button
+                          variant="ghost"
+                          icon={<X />}
+                          onClick={() => openRefuse(request.id)}
+                          className="hover:text-red-300 hover:bg-red-500/10"
+                        >
+                          Recusar orçamento
+                        </Button>
+                        <Button
+                          variant="primary"
+                          icon={<FileText />}
+                          onClick={() => {
+                            closeRefuse();
+                            setProposalOpenId(request.id);
+                          }}
+                        >
+                          {request.proposal ? 'Editar proposta' : 'Montar proposta'}
+                        </Button>
+                      </div>
+                    ))}
+                </Card>
+              </li>
+            ))}
+          </ul>
+            </>
+          )}
+        </section>
+      )}
+
+      {tab === 'expirados' && (
+        <section aria-label="Pedidos com prazo de resposta expirado">
+          {blockedCount === 0 ? (
+            <Card>
+              <EmptyState icon={<TimerOff />} title="Nenhum pedido expirado" />
+            </Card>
+          ) : (
           <ul className="space-y-2">
-            {data.blocked.map((block) => (
+            {blocked.map((block) => (
               <li
                 key={block.requestId}
-                className="rounded-2xl border border-red-500/20 bg-red-500/5 p-4 flex items-start gap-3"
+                className="rounded-xl border border-slate-800 bg-slate-900/30 p-4 flex items-start gap-3"
               >
-                <TimerOff size={18} className="text-red-400 shrink-0 mt-0.5" />
+                <span className="grid place-items-center size-8 shrink-0 rounded-lg bg-red-500/10 text-red-400">
+                  <TimerOff size={16} />
+                </span>
                 <div className="min-w-0">
-                  <p className="text-sm font-bold text-white break-words">{block.scopeLabel}</p>
-                  <p className="mt-1 text-xs text-slate-400">
-                    O valor não foi enviado em 1 hora e o pedido passou para outro aplicador.
-                    Ele volta a aparecer para você em {formatDateTime(block.blockedUntil)}, se
-                    ainda estiver aberto.
+                  <p className="text-sm font-medium text-slate-200 break-words">{block.scopeLabel}</p>
+                  <p className="mt-0.5 text-sm text-slate-400 leading-relaxed">
+                    O valor não foi enviado em 1 hora e o pedido passou para outro aplicador. Ele volta
+                    a aparecer para você em{' '}
+                    <span className="text-slate-200 tabular-nums">{formatDateTime(block.blockedUntil)}</span>,
+                    se ainda estiver aberto.
                   </p>
                 </div>
               </li>
             ))}
           </ul>
-        </section>
-      )}
-
-      {accepted.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-            Você aceitou ({accepted.length})
-          </h2>
-          <ul className="space-y-3">
-            {accepted.map((request) => (
-              <li
-                key={request.id}
-                className="rounded-2xl border border-slate-800 bg-slate-900/40 p-5"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-white">{requestTitle(request)}</p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {request.client?.name}
-                      {request.client?.neighborhood ? ` · ${request.client.neighborhood}` : ''}
-                      {request.acceptedAt
-                        ? ` · aceito em ${new Date(request.acceptedAt).toLocaleDateString('pt-BR')}`
-                        : ''}
-                    </p>
-                    <ClientSuppliedBadge request={request} />
-                    <ClientContact request={request} />
-                  </div>
-                  <span className="shrink-0 text-[10px] font-mono font-bold uppercase px-2 py-1 rounded-lg border text-emerald-400 border-emerald-500/30 bg-emerald-500/10">
-                    Aceito
-                  </span>
-                </div>
-
-                {request.responseDeadline && (
-                  <ResponseDeadlineBanner deadline={request.responseDeadline} now={now} />
-                )}
-
-                {request.requestItems.length > 1 && (
-                  <div className="mt-4">
-                    <RequestItemsList request={request} showProposal />
-                  </div>
-                )}
-
-                {request.proposal && (
-                  <ProposalSummary
-                    proposal={request.proposal}
-                    itemCount={request.requestItems.length}
-                  />
-                )}
-
-                {request.status === 'Aceito' &&
-                  request.proposal?.status !== 'Aceita' &&
-                  (!request.budgetStatus || request.budgetStatus === PROPOSAL_BUDGET_STATUS) &&
-                  (refuseOpenId === request.id ? (
-                    <RefusePanel
-                      message="O pedido volta para os outros aplicadores da região e o orçamento gerado para você fica como cancelado. Você não verá mais este pedido."
-                      reason={refuseReason}
-                      onReasonChange={setRefuseReason}
-                      loading={refusing}
-                      onCancel={closeRefuse}
-                      onConfirm={() => void handleRefuse(request.id)}
-                    />
-                  ) : proposalOpenId === request.id ? (
-                    <ProposalPanel
-                      request={request}
-                      onCancel={() => setProposalOpenId(null)}
-                      onSent={async () => {
-                        setProposalOpenId(null);
-                        await load();
-                      }}
-                    />
-                  ) : (
-                    <div className="mt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openRefuse(request.id)}
-                        className="flex items-center justify-center gap-1.5 h-9 px-3 rounded-xl border border-slate-800 text-xs text-slate-400 hover:text-red-300 hover:border-red-500/30"
-                      >
-                        <X size={13} />
-                        Recusar orçamento
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          closeRefuse();
-                          setProposalOpenId(request.id);
-                        }}
-                        className="flex items-center justify-center gap-1.5 h-9 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs text-white font-bold"
-                      >
-                        <FileText size={13} />
-                        {request.proposal ? 'Editar proposta' : 'Montar proposta'}
-                      </button>
-                    </div>
-                  ))}
-              </li>
-            ))}
-          </ul>
+          )}
         </section>
       )}
     </div>
+  );
+}
+
+/** Ícone das abas só a partir do tablet: no celular as três abas precisam caber. */
+function TabIcon({ children }: { children: ReactNode }) {
+  return <span className="hidden sm:inline-flex">{children}</span>;
+}
+
+function RequestMeta({ items }: { items: ({ icon: ReactNode; text: string } | null)[] }) {
+  const visible = items.filter((item): item is { icon: ReactNode; text: string } => item !== null);
+  if (visible.length === 0) return null;
+  return (
+    <ul className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-400">
+      {visible.map((item) => (
+        <li key={item.text} className="inline-flex items-center gap-1.5 [&_svg]:size-3.5 [&_svg]:text-slate-500">
+          {item.icon}
+          {item.text}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -442,28 +656,19 @@ function ResponseDeadlineBanner({ deadline, now }: { deadline: string; now: numb
   const expired = minutes <= 0;
   const urgent = minutes <= 15;
   return (
-    <div
-      className={cn(
-        'mt-4 rounded-xl border px-4 py-3 flex items-start gap-3',
-        urgent ? 'border-red-500/30 bg-red-500/10' : 'border-amber-500/30 bg-amber-500/10',
-      )}
+    <Alert
+      tone={urgent ? 'danger' : 'warning'}
+      className="mt-4"
+      title={
+        expired
+          ? 'Prazo de resposta expirado'
+          : `Envie o valor até ${new Date(deadline).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · faltam ${minutes} min`
+      }
     >
-      <Clock size={16} className={cn('shrink-0 mt-0.5', urgent ? 'text-red-400' : 'text-amber-400')} />
-      <p className={cn('text-xs leading-relaxed', urgent ? 'text-red-200' : 'text-amber-100')}>
-        {expired ? (
-          'Prazo de resposta expirado. O pedido vai passar para outro aplicador.'
-        ) : (
-          <>
-            Envie o valor exato até{' '}
-            <strong>
-              {new Date(deadline).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-            </strong>{' '}
-            ({minutes} min). Depois disso o pedido passa para outro aplicador e fica bloqueado
-            para você por 12 horas.
-          </>
-        )}
-      </p>
-    </div>
+      {expired
+        ? 'O pedido vai passar para outro aplicador.'
+        : 'Depois disso o pedido passa para outro aplicador e fica bloqueado para você por 12 horas.'}
+    </Alert>
   );
 }
 
@@ -477,21 +682,14 @@ function ClientSuppliedBadge({ request }: { request: ServiceRequest }) {
   if (request.supplyMode !== 'mao_de_obra') return null;
   const single = request.requestItems.length === 1;
   return (
-    <p className="mt-2 inline-flex flex-wrap items-center gap-1.5 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2 py-1">
-      <Wrench size={12} />
+    <Badge tone="warning" icon={<Wrench />} size="md" className="whitespace-normal">
       Só a aplicação · cliente fornece
       {single && request.clientMaterial
         ? `: ${request.clientMaterial.product} · ${request.clientMaterial.color}`
         : ' o material'}
-    </p>
+    </Badge>
   );
 }
-
-const PROPOSAL_LABEL: Record<ProposalStatus, { text: string; className: string }> = {
-  Enviada: { text: 'Aguardando o cliente', className: 'text-amber-400' },
-  Aceita: { text: 'Cliente aceitou', className: 'text-emerald-400' },
-  Recusada: { text: 'Cliente recusou', className: 'text-red-400' },
-};
 
 /**
  * Contato do cliente: só depois que ele aceita a proposta (fechamento). Antes
@@ -503,8 +701,8 @@ function ClientContact({ request }: { request: ServiceRequest }) {
 
   if (!closed) {
     return (
-      <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-slate-500">
-        <Lock size={12} />
+      <p className="flex items-center gap-1.5 text-sm text-slate-500">
+        <Lock size={14} className="shrink-0" />
         Contato liberado quando o cliente aceitar sua proposta.
       </p>
     );
@@ -515,27 +713,25 @@ function ClientContact({ request }: { request: ServiceRequest }) {
     `Olá, ${request.client?.name || 'tudo bem'}! Aqui é da oficina que vai fazer o seu serviço pelo Aplica Pro (${requestTitle(request)}).`,
   );
   if (!whatsappUrl) {
-    return (
-      <p className="mt-2 text-xs text-slate-500">O cliente não cadastrou telefone.</p>
-    );
+    return <p className="text-sm text-slate-500">O cliente não cadastrou telefone.</p>;
   }
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-3">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <a
         href={whatsappUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold text-white transition-colors"
+        className={buttonClass('success', 'md', 'max-sm:w-full')}
       >
-        <MessageCircle size={16} />
+        <MessageCircle />
         Conversar no WhatsApp
       </a>
       <a
         href={`tel:${phone}`}
-        className="inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:text-emerald-300"
+        className="inline-flex items-center gap-1.5 text-sm text-slate-300 hover:text-white tabular-nums"
       >
-        <Phone size={13} />
+        <Phone size={14} className="text-slate-500" />
         {parseStoredPhone(phone).formatted || phone}
       </a>
     </div>
@@ -549,28 +745,22 @@ function ProposalSummary({
   proposal: ServiceRequestProposal;
   itemCount: number;
 }) {
-  const label = PROPOSAL_LABEL[proposal.status];
   return (
-    <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/50 px-4 py-3 space-y-1">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-[10px] font-mono uppercase tracking-widest text-slate-600">
-          Sua proposta
+    <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/50 px-4 py-3">
+      <p className="text-xs font-medium text-slate-400">Sua proposta</p>
+      <div className="mt-1.5 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
+        <p className="text-sm text-slate-300">
+          {itemCount > 1
+            ? `${itemCount} itens (detalhes acima)`
+            : `${proposal.product} · ${proposal.color}`}
         </p>
-        <span className={cn('text-[10px] font-mono font-bold uppercase', label.className)}>
-          {label.text}
-        </span>
+        <p className="text-base font-semibold text-white tabular-nums">
+          {itemCount > 1 && <span className="text-sm font-normal text-slate-400">Total: </span>}
+          {formatCurrency(proposal.price)}
+        </p>
       </div>
-      <p className="text-sm text-white">
-        {itemCount > 1
-          ? `${itemCount} itens (detalhes acima)`
-          : `${proposal.product} · ${proposal.color}`}
-      </p>
-      <p className="text-sm font-bold text-white">
-        {itemCount > 1 && <span className="font-normal text-slate-400">Total: </span>}
-        {formatCurrency(proposal.price)}
-      </p>
       {proposal.status === 'Recusada' && proposal.clientReason && (
-        <p className="text-xs text-red-300/80">Motivo do cliente: {proposal.clientReason}</p>
+        <p className="mt-2 text-sm text-red-300/90">Motivo do cliente: {proposal.clientReason}</p>
       )}
     </div>
   );
@@ -592,34 +782,30 @@ function RefusePanel({
   onConfirm: () => void;
 }) {
   return (
-    <div className="mt-4 space-y-3 rounded-xl border border-red-500/20 bg-red-500/5 p-4">
-      <p className="text-xs text-slate-300 leading-relaxed">{message}</p>
-      <textarea
+    <div className="mt-4 space-y-3 rounded-lg border border-red-500/25 bg-red-500/5 p-4">
+      <p className="text-sm font-medium text-white">Recusar este pedido?</p>
+      <p className="-mt-2 text-sm text-slate-400 leading-relaxed">{message}</p>
+      <Textarea
         value={reason}
         onChange={(e) => onReasonChange(e.target.value)}
         maxLength={500}
         rows={2}
+        aria-label="Motivo da recusa (opcional)"
         placeholder="Motivo (opcional)"
-        className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-white focus:ring-2 focus:ring-red-500 focus:border-transparent placeholder:text-slate-600"
       />
       <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={loading}
-          className="h-10 px-4 rounded-xl border border-slate-800 text-sm text-slate-400 hover:text-white hover:border-slate-700 disabled:opacity-50"
-        >
+        <Button variant="secondary" onClick={onCancel} disabled={loading}>
           Voltar
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
           onClick={onConfirm}
-          disabled={loading}
-          className="flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white text-sm font-bold"
+          loading={loading}
+          icon={<X />}
+          className="bg-red-600 text-white border-transparent hover:bg-red-500 hover:border-transparent"
+          variant="danger"
         >
-          {loading ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />}
           Confirmar recusa
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -640,69 +826,84 @@ export function AvailabilityToggle({
   return (
     <button
       type="button"
+      role="switch"
       onClick={onToggle}
       disabled={loading || available === null}
-      aria-pressed={isOn}
+      aria-checked={isOn}
+      aria-label={isOn ? 'Disponível para pedidos' : 'Indisponível para pedidos'}
       className={cn(
-        'flex items-center gap-2 h-11 px-4 rounded-xl border text-sm font-medium transition-colors disabled:opacity-50',
+        'inline-flex items-center justify-between gap-3 h-10 pl-3.5 pr-2.5 rounded-lg border text-sm font-medium transition-colors disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500',
         isOn
-          ? 'bg-emerald-600/10 border-emerald-600/30 text-emerald-300'
-          : 'border-slate-800 text-slate-400 hover:border-slate-700',
+          ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-200 hover:border-emerald-500/50'
+          : 'border-slate-700/80 bg-slate-900 text-slate-300 hover:border-slate-600',
         className,
       )}
     >
-      {loading ? (
-        <Loader2 size={14} className="animate-spin" />
-      ) : (
-        <span
-          className={cn(
-            'w-2 h-2 rounded-full',
-            isOn ? 'bg-emerald-400 shadow-sm shadow-emerald-400/60' : 'bg-slate-600',
-          )}
-        />
-      )}
-      {isOn ? 'Online' : 'Offline'}
+      <span className="inline-flex items-center gap-2">
+        <span className={cn('size-2 rounded-full', isOn ? 'bg-emerald-400' : 'bg-slate-500')} />
+        {isOn ? 'Disponível' : 'Indisponível'}
+      </span>
+      <span
+        aria-hidden
+        className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors', isOn ? 'bg-emerald-500' : 'bg-slate-700')}
+      >
+        {loading ? (
+          <Loader2 size={12} className="absolute top-1 left-1/2 -translate-x-1/2 animate-spin text-white" />
+        ) : (
+          <span
+            className={cn(
+              'absolute top-0.5 size-4 rounded-full bg-white shadow transition-[left]',
+              isOn ? 'left-[18px]' : 'left-0.5',
+            )}
+          />
+        )}
+      </span>
     </button>
   );
 }
 
 function IneligibleNotice({
   reason,
+  action,
 }: {
   reason: 'sem-perfil' | 'sem-regiao' | 'nao-verificado' | 'offline';
+  action?: ReactNode;
 }) {
   const content = {
     'sem-perfil': {
-      icon: <AlertCircle size={20} />,
+      icon: <AlertCircle />,
       title: 'Perfil incompleto',
       body: 'Complete seu perfil de aplicador para receber pedidos.',
     },
     'sem-regiao': {
-      icon: <MapPin size={20} />,
+      icon: <MapPin />,
       title: 'Cidade não informada',
       body: 'Preencha cidade e UF no seu perfil — é por elas que os pedidos chegam até você.',
     },
     'nao-verificado': {
-      icon: <ShieldOff size={20} />,
+      icon: <ShieldOff />,
       title: 'Conta ainda não verificada',
       body: 'Só aplicadores verificados pela administração recebem pedidos. Fale com a administração da rede para liberar sua conta.',
     },
     offline: {
-      icon: <AlertCircle size={20} />,
-      title: 'Você está offline',
-      body: 'Enquanto estiver offline, pedidos novos não aparecem aqui. Use o botão acima para voltar ao rodízio.',
+      icon: <PowerOff />,
+      title: 'Você está indisponível',
+      body: 'Enquanto estiver indisponível, pedidos novos não aparecem aqui. Fique disponível para voltar ao rodízio da sua cidade.',
     },
   }[reason];
 
   return (
-    <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-5 flex items-start gap-4">
-      <span className="shrink-0 grid place-items-center w-10 h-10 rounded-xl bg-amber-500/10 text-amber-400">
-        {content.icon}
-      </span>
-      <div>
-        <h2 className="text-sm font-bold text-white">{content.title}</h2>
-        <p className="mt-1 text-sm text-slate-400 max-w-lg">{content.body}</p>
+    <Card className="border-amber-500/25">
+      <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
+        <span className="grid place-items-center size-10 shrink-0 rounded-lg bg-amber-500/10 text-amber-400 [&_svg]:size-5">
+          {content.icon}
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[15px] font-semibold text-white">{content.title}</h2>
+          <p className="mt-0.5 text-sm text-slate-400 max-w-xl leading-relaxed">{content.body}</p>
+        </div>
+        {action && <div className="shrink-0 [&>*]:max-sm:w-full">{action}</div>}
       </div>
-    </div>
+    </Card>
   );
 }

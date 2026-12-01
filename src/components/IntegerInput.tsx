@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import { cn } from '../lib/utils';
+import { inputClass } from './ui';
 
 interface IntegerInputProps {
   value: number;
@@ -72,7 +73,7 @@ export default function IntegerInput({
       placeholder={placeholder}
       onChange={(e) => handleChange(e.target.value)}
       onBlur={handleBlur}
-      className={cn(className)}
+      className={cn(className ?? inputClass, 'tabular-nums')}
     />
   );
 }

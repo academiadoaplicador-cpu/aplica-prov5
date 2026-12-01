@@ -1,15 +1,16 @@
-import { useState, useEffect, useMemo } from 'react';
-import { Plus, Layers, FileSpreadsheet, Download, FileDown, Tags, X } from 'lucide-react';
+import { startTransition, useEffect, useMemo, useOptimistic, useState } from 'react';
+import { Plus, Layers, Tags, X, Package, ListChecks } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { useSearchParams } from 'react-router-dom';
 import { databaseService } from '../services/databaseService';
 import { Material, MaterialType } from '../types';
 import { generateId, cn } from '../lib/utils';
 import PageHeader from '../components/settings/PageHeader';
-import PageButton from '../components/settings/PageButton';
 import PagePanel from '../components/settings/PagePanel';
-import { EmptyCatalog, ImportFeedback } from '../components/settings/SettingsBlock';
+import { EmptyCatalog, ImportFeedback, SpreadsheetActions } from '../components/settings/SettingsBlock';
+import { Button, Card, CardBody, CardFooter, CardHeader, Field, Input, Select, Tabs, Textarea, useConfirm } from '../components/ui';
 import ImportProgressBar from '../components/settings/ImportProgressBar';
-import MaterialCatalogTable from '../components/settings/MaterialCatalogTable';
+import MaterialCatalogTable, { materialMatchesSearch } from '../components/settings/MaterialCatalogTable';
 import MaterialImportPreviewModal from '../components/settings/MaterialImportPreviewModal';
 import MaterialFormPanel from '../components/settings/MaterialFormPanel';
 import MaterialBulkPricePanel from '../components/settings/MaterialBulkPricePanel';
@@ -19,6 +20,11 @@ import { downloadMaterialsCatalog } from '../utils/materialExport';
 import { useImportPreviewFlow } from '../hooks/useImportPreviewFlow';
 
 const MATERIAL_TYPES: MaterialType[] = ['Cast', 'Calandrado', 'PPF', 'Poliéster'];
+
+type TypeTab = 'todos' | MaterialType;
+
+/** Filtros guardados na URL (?tipo=PPF&familia=3M · 2080). */
+type CatalogFilterParam = 'tipo' | 'familia';
 
 /** Família de produtos = marca + linha (ex.: 3M · 2080). */
 function familyKey(material: Material): string {
@@ -45,8 +51,8 @@ export default function CatalogPage() {
   const [panelMaterial, setPanelMaterial] = useState<Material | null>(null);
   const [isNewMaterial, setIsNewMaterial] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
-  const [familyFilter, setFamilyFilter] = useState('');
-  const [typeFilter, setTypeFilter] = useState<MaterialType | ''>('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchTerm, setSearchTerm] = useState('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkOpen, setIsBulkOpen] = useState(false);
   const [materialsImportStatus, setMaterialsImportStatus] = useState<string | null>(null);
@@ -82,6 +88,9 @@ export default function CatalogPage() {
     durability: '1-2 anos',
     recommendedFor: ['Automotivo'] as string[],
   });
+  // Texto digitado no preço do lote (aceita "48,50"); o número fica em batchData.pricePerM2.
+  const [batchPriceText, setBatchPriceText] = useState('50');
+  const { confirm, dialog } = useConfirm();
 
   useEffect(() => {
     databaseService.getMaterials().then(setMaterials);
@@ -102,14 +111,77 @@ export default function CatalogPage() {
     [materials],
   );
 
+  const typeParam = searchParams.get('tipo');
+  const typeFilter: MaterialType | '' = MATERIAL_TYPES.includes(typeParam as MaterialType)
+    ? (typeParam as MaterialType)
+    : '';
+  const familyParam = searchParams.get('familia') ?? '';
+  const familyFilter = families.includes(familyParam) ? familyParam : '';
+
+  /** Atualiza vários filtros de uma vez (chamadas seguidas ao setSearchParams se sobrescrevem). */
+  const setFilters = (patch: Partial<Record<CatalogFilterParam, string>>) =>
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const [key, value] of Object.entries(patch)) {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
+        return next;
+      },
+      { replace: true },
+    );
+  // A aba mostra a escolha na hora; a lista acompanha quando a transição da URL termina.
+  const [shownType, setShownType] = useOptimistic<MaterialType | ''>(typeFilter);
+  const setTypeFilter = (type: MaterialType | '') =>
+    startTransition(() => {
+      setShownType(type);
+      setFilters({ tipo: type });
+    });
+  const setFamilyFilter = (family: string) => setFilters({ familia: family });
+  const hasFilters = typeFilter !== '' || familyFilter !== '';
+  const clearFilters = () => setFilters({ tipo: '', familia: '' });
+
+  // Busca primeiro; a contagem de cada filtro considera a busca e o outro filtro.
+  const searchedMaterials = useMemo(() => {
+    const term = searchTerm.trim().toLowerCase();
+    return term ? materials.filter((m) => materialMatchesSearch(m, term)) : materials;
+  }, [materials, searchTerm]);
+
   const visibleMaterials = useMemo(
     () =>
-      materials.filter(
+      searchedMaterials.filter(
         (m) =>
           (!familyFilter || familyKey(m) === familyFilter) && (!typeFilter || m.type === typeFilter),
       ),
-    [materials, familyFilter, typeFilter],
+    [searchedMaterials, familyFilter, typeFilter],
   );
+
+  const typeCounts = useMemo(() => {
+    const ofFamily = searchedMaterials.filter((m) => !familyFilter || familyKey(m) === familyFilter);
+    const counts = { todos: ofFamily.length } as Record<TypeTab, number>;
+    for (const type of MATERIAL_TYPES) counts[type] = ofFamily.filter((m) => m.type === type).length;
+    return counts;
+  }, [searchedMaterials, familyFilter]);
+
+  const familyCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const m of searchedMaterials) {
+      if (typeFilter && m.type !== typeFilter) continue;
+      const key = familyKey(m);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [searchedMaterials, typeFilter]);
+  // Famílias sem resultado na busca/tipo atuais somem do select, menos a escolhida.
+  const familyOptions = useMemo(
+    () =>
+      families
+        .filter((family) => familyCounts.has(family) || family === familyFilter)
+        .map((family) => ({ value: family, label: `${family} (${familyCounts.get(family) ?? 0})` })),
+    [families, familyCounts, familyFilter],
+  );
+  const familyTotal = Array.from(familyCounts.values()).reduce((sum, n) => sum + n, 0);
 
   const selectedMaterials = useMemo(
     () => materials.filter((m) => selectedIds.has(m.id)),
@@ -133,8 +205,10 @@ export default function CatalogPage() {
 
   /** Mostra o registro salvo: tira os filtros que o esconderiam e destaca a linha. */
   const revealMaterial = (material: Material) => {
-    if (familyFilter && familyKey(material) !== familyFilter) setFamilyFilter('');
-    if (typeFilter && material.type !== typeFilter) setTypeFilter('');
+    const patch: Partial<Record<CatalogFilterParam, string>> = {};
+    if (familyFilter && familyKey(material) !== familyFilter) patch.familia = '';
+    if (typeFilter && material.type !== typeFilter) patch.tipo = '';
+    if (Object.keys(patch).length > 0) setFilters(patch);
     setHighlightId(material.id);
   };
 
@@ -214,7 +288,18 @@ export default function CatalogPage() {
 
   const removeMaterial = async (id: string) => {
     const material = materials.find((m) => m.id === id);
-    if (!material || !confirm(`Excluir o material "${material.name}" do catálogo?`)) return;
+    if (!material) return;
+    const confirmed = await confirm({
+      title: 'Excluir material?',
+      description: (
+        <>
+          O material <strong className="text-slate-200">{material.name}</strong> será removido do catálogo.
+        </>
+      ),
+      confirmLabel: 'Excluir material',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     await databaseService.deleteMaterial(id);
     setMaterials((prev) => prev.filter((m) => m.id !== id));
     setSelectedIds((prev) => {
@@ -235,8 +320,101 @@ export default function CatalogPage() {
     );
   };
 
+  // A lista pode ter centenas de linhas. A troca de filtro na URL roda em transição; com a
+  // tabela memorizada, o clique na aba (valor otimista) não re-renderiza a tabela inteira.
+  const catalogTable = useMemo(
+    () => (
+      <MaterialCatalogTable
+        materials={visibleMaterials}
+        totalCount={materials.length}
+        query={searchTerm}
+        onQueryChange={setSearchTerm}
+        filtersActive={hasFilters}
+        onClearFilters={clearFilters}
+        highlightId={highlightId}
+        onEdit={editMaterial}
+        onRemove={(id) => void removeMaterial(id)}
+        selectedIds={selectedIds}
+        onToggleSelect={toggleSelect}
+        toolbar={
+          <FilterSelect
+            label="Família (marca · linha)"
+            value={familyFilter}
+            onChange={setFamilyFilter}
+            options={familyOptions}
+            allLabel={`Todas as famílias (${familyTotal})`}
+          />
+        }
+        actions={
+          selectedIds.size > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={<ListChecks />}
+                onClick={toggleSelectVisible}
+                disabled={visibleMaterials.length === 0}
+              >
+                {allVisibleSelected ? 'Desmarcar filtrados' : `Selecionar filtrados (${visibleMaterials.length})`}
+              </Button>
+              <span className="h-5 w-px bg-slate-800 max-sm:hidden" aria-hidden />
+              <span className="flex items-center gap-2 max-sm:w-full">
+              <span className="text-sm text-slate-300 tabular-nums whitespace-nowrap">
+                {selectedIds.size} selecionado{selectedIds.size === 1 ? '' : 's'}
+              </span>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setSelectedIds(new Set())}
+                title="Limpar seleção"
+                aria-label="Limpar seleção"
+              >
+                <X />
+              </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Tags />}
+                  onClick={() => setIsBulkOpen(true)}
+                  className="max-sm:ml-auto"
+                >
+                  Alterar preço
+                </Button>
+              </span>
+            </div>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon={<ListChecks />}
+              onClick={toggleSelectVisible}
+              disabled={visibleMaterials.length === 0}
+            >
+              {allVisibleSelected ? 'Desmarcar filtrados' : `Selecionar filtrados (${visibleMaterials.length})`}
+            </Button>
+          )
+        }
+      />
+    ),
+    // As funções usadas na tabela só leem estes valores (setFilters lê searchParams).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      visibleMaterials,
+      materials,
+      highlightId,
+      selectedIds,
+      searchTerm,
+      hasFilters,
+      familyFilter,
+      familyOptions,
+      familyTotal,
+      allVisibleSelected,
+      searchParams,
+    ],
+  );
+
   return (
-    <div className="space-y-6 w-full pb-20">
+    <div className="space-y-6">
       <input
         ref={materialsFileRef}
         type="file"
@@ -286,44 +464,35 @@ export default function CatalogPage() {
       />
 
       <PageHeader
-        title="Catálogo Profissional"
-        description="Gerencie os materiais usados nos orçamentos automotivo e decorativo"
+        title="Catálogo profissional"
+        description="Materiais e preços por m² usados nos orçamentos automotivo e decorativo."
         actions={
           <>
-            <PageButton
+            <SpreadsheetActions
+              itemLabel="materiais"
+              importing={isParsingMaterials}
+              exportDisabled={materials.length === 0}
+              onDownloadTemplate={() => downloadMaterialsTemplate()}
+              onExport={() => downloadMaterialsCatalog(materials)}
+              onImport={() => materialsFileRef.current?.click()}
+            />
+            <Button
               variant="secondary"
-              icon={<Download size={16} />}
-              onClick={() => downloadMaterialsTemplate()}
-            >
-              Baixar modelo
-            </PageButton>
-            <PageButton
-              variant="secondary"
-              icon={<FileDown size={16} />}
-              disabled={materials.length === 0}
-              onClick={() => downloadMaterialsCatalog(materials)}
-            >
-              Exportar catálogo
-            </PageButton>
-            <PageButton
-              variant="secondary"
-              icon={<FileSpreadsheet size={16} />}
-              loading={isParsingMaterials}
-              onClick={() => materialsFileRef.current?.click()}
-            >
-              Importar planilha
-            </PageButton>
-            <PageButton
-              variant="secondary"
-              icon={<Layers size={16} />}
+              icon={<Layers />}
+              aria-pressed={isBatchMode}
               onClick={() => setIsBatchMode(!isBatchMode)}
-              className={cn(isBatchMode && 'border-indigo-500/50 bg-indigo-950/40 text-indigo-300')}
+              className={cn(isBatchMode && 'border-brand-500/50 bg-brand-500/10 text-brand-200 hover:bg-brand-500/15')}
             >
               Cadastro em lote
-            </PageButton>
-            <PageButton variant="primary" icon={<Plus size={16} />} onClick={addMaterial}>
+            </Button>
+            <Button
+              variant="primary"
+              icon={<Plus />}
+              onClick={addMaterial}
+              className="max-sm:order-first max-sm:basis-full"
+            >
               Novo material
-            </PageButton>
+            </Button>
           </>
         }
         footer={
@@ -339,55 +508,94 @@ export default function CatalogPage() {
                     initial={{ height: 0, opacity: 0 }}
                     animate={{ height: 'auto', opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}
-                    className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 space-y-4 overflow-hidden"
+                    className="overflow-hidden"
                   >
-                    <p className="text-sm font-medium text-white flex items-center gap-2">
-                      <Layers size={16} className="text-indigo-400" />
-                      Cadastro em lote por linha e cores
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                      <BatchField label="Marca" value={batchData.brand} onChange={(v) => setBatchData({ ...batchData, brand: v })} />
-                      <BatchField label="Linha" value={batchData.line} onChange={(v) => setBatchData({ ...batchData, line: v })} />
-                      <div className="space-y-1">
-                        <label className="text-xs text-slate-500">Tipo</label>
-                        <select
-                          value={batchData.type}
-                          onChange={(e) => setBatchData({ ...batchData, type: e.target.value as MaterialType })}
-                          className="w-full h-10 bg-slate-950 border border-slate-800 rounded-lg px-2.5 text-base sm:text-sm text-white"
+                    <Card>
+                      <CardHeader
+                        icon={<Layers />}
+                        title="Cadastro em lote"
+                        actions={
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Fechar cadastro em lote"
+                            title="Fechar"
+                            onClick={() => setIsBatchMode(false)}
+                          >
+                            <X />
+                          </Button>
+                        }
+                      />
+                      <CardBody className="space-y-4 max-sm:p-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                          <BatchField
+                            id="batch-brand"
+                            label="Marca"
+                            required
+                            placeholder="Ex.: 3M"
+                            value={batchData.brand}
+                            onChange={(v) => setBatchData({ ...batchData, brand: v })}
+                          />
+                          <BatchField
+                            id="batch-line"
+                            label="Linha"
+                            placeholder="Ex.: 2080"
+                            value={batchData.line}
+                            onChange={(v) => setBatchData({ ...batchData, line: v })}
+                          />
+                          <Field label="Tipo" htmlFor="batch-type">
+                            <Select
+                              id="batch-type"
+                              value={batchData.type}
+                              onChange={(e) => setBatchData({ ...batchData, type: e.target.value as MaterialType })}
+                            >
+                              <option value="Cast">Cast</option>
+                              <option value="Calandrado">Calandrado</option>
+                              <option value="PPF">PPF</option>
+                              <option value="Poliéster">Poliéster</option>
+                            </Select>
+                          </Field>
+                          <BatchField
+                            id="batch-price"
+                            label="Preço (R$/m²)"
+                            inputMode="decimal"
+                            placeholder="Ex.: 48,50"
+                            value={batchPriceText}
+                            onChange={(v) => {
+                              setBatchPriceText(v);
+                              setBatchData({ ...batchData, pricePerM2: parseBrazilianDecimal(v) });
+                            }}
+                          />
+                        </div>
+                        <Field
+                          label="Cores"
+                          htmlFor="batch-colors"
+                          required
+                          hint="Separe por vírgula. Cada cor vira um material “Linha - Cor”."
                         >
-                          <option value="Cast">Cast</option>
-                          <option value="Calandrado">Calandrado</option>
-                          <option value="PPF">PPF</option>
-                          <option value="Poliéster">Poliéster</option>
-                        </select>
-                      </div>
-                      <BatchField
-                        label="Preço (R$/m²)"
-                        value={String(batchData.pricePerM2)}
-                        onChange={(v) => setBatchData({ ...batchData, pricePerM2: parseFloat(v) || 0 })}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs text-slate-500">Cores separadas por vírgula</label>
-                      <textarea
-                        value={batchData.colors}
-                        onChange={(e) => setBatchData({ ...batchData, colors: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-3 text-sm text-white h-20 resize-none"
-                        placeholder="Amarelo, Vermelho, Preto..."
-                      />
-                    </div>
-                    <div className="flex justify-end gap-2">
-                      <PageButton variant="secondary" onClick={() => setIsBatchMode(false)}>
-                        Cancelar
-                      </PageButton>
-                      <PageButton
-                        variant="primary"
-                        onClick={() => void handleBatchAdd()}
-                        disabled={!batchData.brand || !batchData.colors}
-                      >
-                        Gerar materiais
-                      </PageButton>
-                    </div>
+                          <Textarea
+                            id="batch-colors"
+                            rows={2}
+                            value={batchData.colors}
+                            onChange={(e) => setBatchData({ ...batchData, colors: e.target.value })}
+                            placeholder="Amarelo, Vermelho, Preto…"
+                          />
+                        </Field>
+                      </CardBody>
+                      <CardFooter className="max-sm:flex-col-reverse max-sm:[&>*]:w-full">
+                        <Button variant="secondary" onClick={() => setIsBatchMode(false)}>
+                          Cancelar
+                        </Button>
+                        <Button
+                          variant="primary"
+                          icon={<Layers />}
+                          onClick={() => void handleBatchAdd()}
+                          disabled={!batchData.brand || !batchData.colors}
+                        >
+                          Gerar materiais
+                        </Button>
+                      </CardFooter>
+                    </Card>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -410,95 +618,80 @@ export default function CatalogPage() {
         onApply={handleApplyBulkPrices}
       />
 
-      <PagePanel>
+      {dialog}
+
+      {materials.length > 0 && (
+        <Tabs<TypeTab>
+          aria-label="Filtrar por tipo de material"
+          className="gap-4 sm:gap-6"
+          value={shownType || 'todos'}
+          onChange={(tab) => setTypeFilter(tab === 'todos' ? '' : tab)}
+          items={[
+            { value: 'todos' as const, label: 'Todos', count: typeCounts.todos },
+            ...MATERIAL_TYPES.map((type) => ({ value: type, label: type, count: typeCounts[type] })),
+          ]}
+        />
+      )}
+
+      {/* Enquanto a lista da aba nova renderiza, a antiga fica esmaecida. */}
+      <PagePanel className={cn(shownType !== typeFilter && 'opacity-60 transition-opacity')}>
         {materials.length === 0 ? (
-          <div className="p-8">
-            <EmptyCatalog message="Nenhum material cadastrado. Baixe o modelo, preencha e importe — ou clique em Novo material." />
-          </div>
+          <EmptyCatalog
+            icon={<Package />}
+            title="Nenhum material cadastrado"
+            message="Importe a planilha do catálogo (o modelo está no menu Planilha) ou cadastre o primeiro material."
+            action={
+              <Button variant="primary" icon={<Plus />} onClick={addMaterial}>
+                Novo material
+              </Button>
+            }
+          />
         ) : (
-          <>
-            <div className="flex flex-col gap-3 px-4 pt-4 sm:px-5 sm:pt-5 lg:flex-row lg:items-end">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
-                <FilterSelect
-                  label="Família (marca · linha)"
-                  value={familyFilter}
-                  onChange={setFamilyFilter}
-                  options={families}
-                  allLabel="Todas as famílias"
-                />
-                <FilterSelect
-                  label="Tipo"
-                  value={typeFilter}
-                  onChange={(v) => setTypeFilter(v as MaterialType | '')}
-                  options={MATERIAL_TYPES}
-                  allLabel="Todos os tipos"
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <PageButton
-                  variant="secondary"
-                  onClick={toggleSelectVisible}
-                  disabled={visibleMaterials.length === 0}
-                >
-                  {allVisibleSelected
-                    ? 'Desmarcar filtrados'
-                    : `Selecionar filtrados (${visibleMaterials.length})`}
-                </PageButton>
-                {selectedIds.size > 0 && (
-                  <>
-                    <PageButton
-                      variant="primary"
-                      icon={<Tags size={16} />}
-                      onClick={() => setIsBulkOpen(true)}
-                    >
-                      Alterar preço ({selectedIds.size})
-                    </PageButton>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedIds(new Set())}
-                      className="p-2 rounded-lg text-slate-500 hover:text-white hover:bg-slate-800"
-                      title="Limpar seleção"
-                      aria-label="Limpar seleção"
-                    >
-                      <X size={16} />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-            <MaterialCatalogTable
-              materials={visibleMaterials}
-              highlightId={highlightId}
-              onEdit={editMaterial}
-              onRemove={(id) => void removeMaterial(id)}
-              selectedIds={selectedIds}
-              onToggleSelect={toggleSelect}
-            />
-          </>
+          catalogTable
         )}
       </PagePanel>
     </div>
   );
 }
 
+/**
+ * Número digitado no formato brasileiro ou com ponto: "48,50", "48.50", "1.234,56".
+ * Vazio ou inválido vira 0 (nunca NaN).
+ */
+function parseBrazilianDecimal(text: string): number {
+  let s = text.trim().replace(/[^\d.,-]/g, '');
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 function BatchField({
+  id,
   label,
   value,
   onChange,
+  required,
+  placeholder,
+  inputMode,
 }: {
+  id: string;
   label: string;
   value: string;
   onChange: (v: string) => void;
+  required?: boolean;
+  placeholder?: string;
+  inputMode?: 'decimal' | 'text';
 }) {
   return (
-    <div className="space-y-1">
-      <label className="text-xs text-slate-500">{label}</label>
-      <input
+    <Field label={label} htmlFor={id} required={required}>
+      <Input
+        id={id}
         value={value}
+        inputMode={inputMode}
+        placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full h-10 bg-slate-950 border border-slate-800 rounded-lg px-2.5 text-base sm:text-sm text-white"
       />
-    </div>
+    </Field>
   );
 }
 
@@ -512,24 +705,27 @@ function FilterSelect({
   label: string;
   value: string;
   onChange: (v: string) => void;
-  options: string[];
+  options: { value: string; label: string }[];
   allLabel: string;
 }) {
   return (
-    <div className="space-y-1">
-      <label className="text-xs text-slate-500">{label}</label>
-      <select
-        value={value}
+    <div className="sm:col-span-2 lg:w-64">
+      {/* Não controlado: a URL muda em transição e um select controlado voltaria ao valor antigo até lá. */}
+      <Select
+        key={value}
+        aria-label={label}
+        title={label}
+        defaultValue={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full h-10 bg-slate-950 border border-slate-800 rounded-lg px-2.5 text-base sm:text-sm text-white"
+        className={cn(value && 'border-brand-500/60')}
       >
         <option value="">{allLabel}</option>
         {options.map((option) => (
-          <option key={option} value={option}>
-            {option}
+          <option key={option.value} value={option.value}>
+            {option.label}
           </option>
         ))}
-      </select>
+      </Select>
     </div>
   );
 }

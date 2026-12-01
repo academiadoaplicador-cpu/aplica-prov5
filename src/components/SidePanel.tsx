@@ -1,7 +1,9 @@
 import { useEffect, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
+import { overlayClass } from './ui/Dialog';
 
 interface SidePanelProps {
   open: boolean;
@@ -43,18 +45,20 @@ export default function SidePanel({
     };
   }, [open, onClose]);
 
-  return (
+  return createPortal(
     <AnimatePresence>
       {open && (
         <>
           <motion.button
             type="button"
             aria-label="Fechar painel"
+            tabIndex={-1}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.15 }}
             onClick={onClose}
-            className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-sm"
+            className={cn(overlayClass, 'z-40 cursor-default')}
           />
           <motion.aside
             role="dialog"
@@ -63,41 +67,38 @@ export default function SidePanel({
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+            transition={{ type: 'spring', damping: 32, stiffness: 340 }}
             className={cn(
-              'fixed inset-y-0 right-0 z-50 w-full bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col',
+              'fixed inset-y-0 right-0 z-50 w-full flex flex-col bg-slate-900 border-l border-slate-800 shadow-(--shadow-pop)',
               size === 'lg' ? 'sm:max-w-2xl' : 'sm:max-w-lg',
             )}
           >
-            <div className="shrink-0 flex items-start justify-between gap-3 p-5 border-b border-slate-800">
+            <header className="shrink-0 flex items-start justify-between gap-4 px-5 pb-4 border-b border-slate-800 pt-[max(1.25rem,env(safe-area-inset-top))]">
               <div className="min-w-0">
-                {eyebrow && (
-                  <p className="text-[10px] font-mono uppercase tracking-widest text-indigo-400 mb-1">
-                    {eyebrow}
-                  </p>
-                )}
-                <h3 className="text-lg font-bold text-white truncate">{title}</h3>
+                {eyebrow && <p className="text-sm text-slate-400 mb-0.5">{eyebrow}</p>}
+                <h2 className="text-lg font-semibold tracking-tight text-white truncate">{title}</h2>
               </div>
               <button
                 type="button"
                 onClick={onClose}
-                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
+                className="-mr-1.5 grid place-items-center size-9 shrink-0 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors focus-visible:outline-2 focus-visible:outline-brand-500"
                 aria-label="Fechar"
               >
-                <X size={20} />
+                <X size={18} />
               </button>
-            </div>
+            </header>
 
-            <div className="flex-1 overflow-y-auto p-5">{children}</div>
+            <div className="flex-1 overflow-y-auto px-5 py-5">{children}</div>
 
             {footer && (
-              <div className="shrink-0 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 p-4 border-t border-slate-800 bg-slate-900/95 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <footer className="shrink-0 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 px-5 py-4 border-t border-slate-800 bg-slate-950/30 pb-[max(1rem,env(safe-area-inset-bottom))] [&>*]:max-sm:w-full">
                 {footer}
-              </div>
+              </footer>
             )}
           </motion.aside>
         </>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   );
 }

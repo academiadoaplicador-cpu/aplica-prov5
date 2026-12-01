@@ -112,7 +112,7 @@ export function materialsToExportRows(materials: Material[]): unknown[][] {
 
 export function downloadMaterialsCatalog(materials: Material[], filename?: string): void {
   const date = new Date().toISOString().slice(0, 10);
-  const rows = [MATERIAL_EXPORT_HEADERS, ...materialsToExportRows(materials)];
+  const rows: unknown[][] = [[...MATERIAL_EXPORT_HEADERS], ...materialsToExportRows(materials)];
   const sheet = XLSX.utils.aoa_to_sheet(rows);
   sheet['!cols'] = [22, 18, 24, 18, 22, 22, 28, 22, 28, 18].map((wch) => ({ wch }));
 

@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Save } from 'lucide-react';
 import { Vehicle, VehicleSize } from '../../types';
 import SidePanel from '../SidePanel';
-import PageButton from './PageButton';
+import Button from '../ui/Button';
+import { Alert } from '../ui/Feedback';
+import { Field, Input, Select } from '../ui/Field';
 import { VehiclePartsEditor } from './VehicleCatalogTable';
 
 /** Formulário de cadastro e edição de veículo, no painel lateral. */
@@ -61,70 +63,60 @@ export default function VehicleFormPanel({
       title={title}
       footer={
         <>
-          <PageButton variant="secondary" onClick={onClose} disabled={saving}>
+          <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancelar
-          </PageButton>
-          <PageButton
+          </Button>
+          <Button
             variant="primary"
-            icon={<Save size={16} />}
+            icon={<Save />}
             loading={saving}
             onClick={() => void handleSave()}
           >
-            {isNew ? 'Cadastrar' : 'Salvar'}
-          </PageButton>
+            {isNew ? 'Cadastrar veículo' : 'Salvar alterações'}
+          </Button>
         </>
       }
     >
       {draft && (
-        <div className="space-y-5">
-          {error && (
-            <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-              {error}
-            </p>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Fabricante *" value={draft.make} onChange={(v) => update({ make: v })} />
-            <Field label="Modelo *" value={draft.model} onChange={(v) => update({ model: v })} />
-            <Field label="Ano *" value={draft.year} onChange={(v) => update({ year: v })} />
-            <div className="space-y-1">
-              <label className="text-[9px] uppercase font-mono text-slate-500">Porte</label>
-              <select
-                value={draft.size}
-                onChange={(e) => update({ size: e.target.value as VehicleSize })}
-                className="w-full h-10 bg-slate-950 border border-slate-800 rounded-lg px-2.5 text-base sm:text-sm text-white"
-              >
-                {Object.values(VehicleSize).map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
-                ))}
-              </select>
+        <div className="space-y-7">
+          {error && <Alert tone="danger">{error}</Alert>}
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-slate-200">Identificação</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field label="Fabricante" htmlFor="vehicle-make" required>
+                <Input id="vehicle-make" value={draft.make} onChange={(e) => update({ make: e.target.value })} placeholder="Ex.: Volkswagen" />
+              </Field>
+              <Field label="Modelo" htmlFor="vehicle-model" required>
+                <Input id="vehicle-model" value={draft.model} onChange={(e) => update({ model: e.target.value })} placeholder="Ex.: Gol" />
+              </Field>
+              <Field label="Ano" htmlFor="vehicle-year" required>
+                <Input
+                  id="vehicle-year"
+                  value={draft.year}
+                  inputMode="numeric"
+                  className="tabular-nums"
+                  onChange={(e) => update({ year: e.target.value })}
+                />
+              </Field>
+              <Field label="Porte" htmlFor="vehicle-size">
+                <Select
+                  id="vehicle-size"
+                  value={draft.size}
+                  onChange={(e) => update({ size: e.target.value as VehicleSize })}
+                >
+                  {Object.values(VehicleSize).map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
             </div>
-          </div>
+          </section>
+          <div className="h-px bg-slate-800" />
           <VehiclePartsEditor vehicle={draft} onUpdate={(_id, updates) => update(updates)} />
         </div>
       )}
     </SidePanel>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-}) {
-  return (
-    <div className="space-y-1">
-      <label className="text-[9px] uppercase font-mono text-slate-500">{label}</label>
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="w-full h-10 bg-slate-950 border border-slate-800 rounded-lg px-2.5 text-base sm:text-sm text-white"
-      />
-    </div>
   );
 }

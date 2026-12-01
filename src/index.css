@@ -1,43 +1,229 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&family=JetBrains+Mono:wght@400;700&display=swap');
 
+/*
+ * Aplica PRO — Design System v2
+ * Guia completo: docs/DESIGN_SYSTEM.md. Componentes base: src/components/ui/.
+ */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Azul da marca (logo Aplica PRO). Use `brand-*` em código novo. */
+  --color-brand-50: #eef5ff;
+  --color-brand-100: #d9e8ff;
+  --color-brand-200: #bcd7ff;
+  --color-brand-300: #8ebfff;
+  --color-brand-400: #5b9cff;
+  --color-brand-500: #3479ff;
+  --color-brand-600: #1f5ff5;
+  --color-brand-700: #184ae0;
+  --color-brand-800: #1a3db5;
+  --color-brand-900: #1b388e;
+  --color-brand-950: #152356;
+
+  /* Indigo legado aponta para o azul da marca, para nada ficar fora da paleta. */
+  --color-indigo-50: var(--color-brand-50);
+  --color-indigo-100: var(--color-brand-100);
+  --color-indigo-200: var(--color-brand-200);
+  --color-indigo-300: var(--color-brand-300);
+  --color-indigo-400: var(--color-brand-400);
+  --color-indigo-500: var(--color-brand-500);
+  --color-indigo-600: var(--color-brand-600);
+  --color-indigo-700: var(--color-brand-700);
+  --color-indigo-800: var(--color-brand-800);
+  --color-indigo-900: var(--color-brand-900);
+  --color-indigo-950: var(--color-brand-950);
+
+  /* Superfícies (tema escuro) */
+  --color-surface: #0b1120;
+  --color-surface-raised: #111827;
+  --color-surface-sunken: #060a14;
+
+  --shadow-card: 0 1px 0 0 rgb(255 255 255 / 0.03) inset, 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --shadow-pop: 0 16px 48px -12px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.04);
+}
+
+/* Branco fixo: texto/ícone sobre fundo colorido, que não muda com o tema. */
+@theme {
+  --color-on-accent: #ffffff;
 }
 
 :root {
-  --bg-slate-950: #020617;
-  --bg-slate-900: #0f172a;
+  color-scheme: dark;
+}
+
+/*
+ * Tema claro.
+ * O sistema foi desenhado no escuro com a escala slate + white. No claro, as
+ * mesmas classes continuam valendo: a escala é invertida (fundo claro, texto
+ * escuro) e os tons claros das cores de destaque (200–400), usados como texto
+ * sobre fundo escuro, viram os tons escuros (800–600) para manter contraste.
+ */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --color-slate-50: #020617;
+  --color-slate-100: #0f172a;
+  --color-slate-200: #1e293b;
+  --color-slate-300: #334155;
+  --color-slate-400: #475569;
+  --color-slate-500: #64748b;
+  --color-slate-600: #94a3b8;
+  --color-slate-700: #cbd5e1;
+  --color-slate-800: #e2e8f0;
+  --color-slate-900: #ffffff;
+  --color-slate-950: #f3f5f9;
+
+  /* text-white = texto principal (tinta escura) */
+  --color-white: #0f172a;
+
+  --color-brand-200: #1a3db5;
+  --color-brand-300: #184ae0;
+  --color-brand-400: #1f5ff5;
+
+  --color-emerald-200: #065f46;
+  --color-emerald-300: #047857;
+  --color-emerald-400: #059669;
+
+  --color-amber-200: #92400e;
+  --color-amber-300: #b45309;
+  --color-amber-400: #d97706;
+
+  --color-red-200: #991b1b;
+  --color-red-300: #b91c1c;
+  --color-red-400: #dc2626;
+
+  --color-sky-200: #075985;
+  --color-sky-300: #0369a1;
+  --color-sky-400: #0284c7;
+
+  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.05), 0 1px 3px 0 rgb(15 23 42 / 0.04);
+  --shadow-pop: 0 16px 48px -12px rgb(15 23 42 / 0.25), 0 0 0 1px rgb(15 23 42 / 0.06);
+}
+
+/* Dentro de fundos coloridos sólidos o texto branco continua branco. */
+:root[data-theme='light']
+  :is(
+    .bg-brand-500,
+    .bg-brand-600,
+    .bg-brand-700,
+    .bg-indigo-500,
+    .bg-indigo-600,
+    .bg-emerald-500,
+    .bg-emerald-600,
+    .bg-red-500,
+    .bg-red-600,
+    .bg-amber-500,
+    .bg-amber-600,
+    .bg-sky-500,
+    .bg-sky-600,
+    .from-brand-500,
+    .hover\:bg-red-600,
+    .hover\:bg-brand-500,
+    .hover\:bg-emerald-500
+  ) {
+  --color-white: #ffffff;
+}
+
+/* Botões de liga/desliga: a bolinha é sempre branca. */
+:root[data-theme='light'] .bg-white {
+  background-color: #ffffff;
+}
+
+/* Fundo escurecido atrás de modais e painéis: escuro também no claro. */
+:root[data-theme='light'] .scrim {
+  background-color: rgb(15 23 42 / 0.45);
+}
+
+/* Logos com partes brancas: no claro, inverte a luminosidade mantendo o azul. */
+:root[data-theme='light'] :is(img[src='/logo.png'], img[src='/login.png']) {
+  filter: invert(1) hue-rotate(180deg) saturate(1.4);
+}
+
+/* Troca de tema sem piscar em transições longas */
+:root.theme-switching *,
+:root.theme-switching *::before,
+:root.theme-switching *::after {
+  transition: none !important;
 }
 
 body {
-  @apply bg-slate-950 text-slate-200 antialiased selection:bg-indigo-500/30 selection:text-indigo-200;
+  @apply bg-slate-950 text-slate-200 antialiased selection:bg-brand-500/30 selection:text-white;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
-/* Custom Scrollbar — desktop pointer devices only */
+/* Foco visível e consistente para teclado em todo o sistema */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+}
+:where(input, select, textarea):focus-visible {
+  outline: none;
+}
+
+/* Números alinhados em tabelas e valores */
+.tabular-nums,
+td,
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbar discreta — só desktop com ponteiro */
 @media (hover: hover) {
   ::-webkit-scrollbar {
-    width: 6px;
+    width: 8px;
+    height: 8px;
   }
 
   ::-webkit-scrollbar-track {
-    @apply bg-slate-950;
+    background: transparent;
   }
 
   ::-webkit-scrollbar-thumb {
-    @apply bg-slate-800 rounded-full hover:bg-slate-700 transition-colors;
+    @apply bg-slate-800 rounded-full;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-slate-700;
   }
 }
 
-/* Glassmorphism utility */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+/* Legado: mantido por compatibilidade, já no visual novo */
 .glass {
-  @apply bg-slate-900/40 backdrop-blur-xl border border-slate-800;
+  @apply bg-slate-900/60 border border-slate-800;
 }
 
-/* Technical Dashboard accents */
 .col-header {
-  @apply font-mono text-[10px] uppercase tracking-widest text-slate-500 italic;
+  @apply text-xs font-medium text-slate-500;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* No claro, cards e painéis translúcidos viram brancos sólidos (no escuro eram vidro sobre o fundo). */
+:root[data-theme='light']
+  :is(
+    .bg-slate-900\/30,
+    .bg-slate-900\/40,
+    .bg-slate-900\/50,
+    .bg-slate-900\/60,
+    .bg-slate-900\/80
+  ) {
+  background-color: #ffffff;
+}

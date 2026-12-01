@@ -116,6 +116,9 @@ export const adminService = {
     page?: number;
     limit?: number;
     userId?: string;
+    /** Busca por cliente, oficina ou modelo (no servidor). */
+    q?: string;
+    /** Status avulso ou grupo: abertos | aprovados | finalizados | cancelados. */
     status?: string;
     type?: string;
     from?: string;

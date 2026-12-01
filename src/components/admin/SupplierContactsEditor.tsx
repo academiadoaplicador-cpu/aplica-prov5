@@ -4,7 +4,8 @@ import { SupplierContactInput } from '../../types';
 import { BRAZILIAN_UF } from '../../constants/brazilianStates';
 import { PhoneInput, phoneValueFromStored, type PhoneInputValue } from '../PhoneInput';
 import { cn } from '../../lib/utils';
-import { digitsOnly } from '../../utils/phone';
+import { Button, Field, Input, Select, inputClass } from '../ui';
+import { digitsOnly, isValidWhatsAppPhone } from '../../utils/phone';
 
 export type SupplierContactDraft = SupplierContactInput & {
   phone: PhoneInputValue;
@@ -40,7 +41,7 @@ export function draftsToContacts(drafts: SupplierContactDraft[]): SupplierContac
       state: draft.state.trim().toUpperCase(),
       whatsapp: draft.phone.stored || digitsOnly(draft.phone.national),
     }))
-    .filter((contact) => contact.city && contact.state && contact.whatsapp.length >= 10);
+    .filter((contact) => contact.city && contact.state && digitsOnly(contact.whatsapp).length >= 7);
 }
 
 export function validateContactDrafts(drafts: SupplierContactDraft[]): string | null {
@@ -50,12 +51,21 @@ export function validateContactDrafts(drafts: SupplierContactDraft[]): string | 
     const draft = drafts[i];
     if (!draft.city.trim()) return `Contato ${i + 1}: informe a cidade`;
     if (!draft.state.trim()) return `Contato ${i + 1}: informe o estado (UF)`;
-    const phoneDigits = digitsOnly(draft.phone.national);
-    if (phoneDigits.length < 10) return `Contato ${i + 1}: WhatsApp inválido`;
+    if (!isValidWhatsAppPhone(draft.phone.countryCode, draft.phone.national)) {
+      return draft.phone.countryCode === '+55'
+        ? `Contato ${i + 1}: WhatsApp inválido (DDD + 8 ou 9 dígitos)`
+        : `Contato ${i + 1}: WhatsApp inválido (informe de 6 a 14 dígitos após o código do país)`;
+    }
   }
 
   return null;
 }
+
+/** Aproxima o PhoneInput (componente compartilhado) do visual dos controles de `ui/`. */
+const phoneWrapperClass =
+  '[&>select]:w-[6.5rem] [&>select]:rounded-lg [&>select]:border-slate-700/80 [&>select]:bg-slate-950/60 [&>select]:text-sm ' +
+  '[&>select]:focus:outline-none [&>select]:focus:border-brand-500 [&>select]:focus:ring-3 [&>select]:focus:ring-brand-500/20';
+const phoneInputClass = cn(inputClass, 'flex-1 min-w-0 focus:ring-3 focus:border-brand-500 placeholder:text-slate-500');
 
 interface SupplierContactsEditorProps {
   contacts: SupplierContactDraft[];
@@ -95,32 +105,26 @@ export default function SupplierContactsEditor({
     onChange(contacts.filter((_, i) => i !== index));
   };
 
-  return (
-    <div className="space-y-3">
-      {!hideHeader && (
-        <div className="flex items-center justify-between gap-2">
-          <h4 className="text-sm font-bold text-white">Contatos WhatsApp</h4>
-          <button
-            type="button"
-            onClick={addContact}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30 transition-colors"
-          >
-            <Plus size={14} />
-            Adicionar número
-          </button>
-        </div>
-      )}
+  const addButton = (
+    <Button variant="secondary" size="sm" icon={<Plus />} onClick={addContact}>
+      Adicionar número
+    </Button>
+  );
 
-      {hideHeader && (
-        <div className="flex justify-end mb-1">
-          <button
-            type="button"
-            onClick={addContact}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-600/30 transition-colors"
-          >
-            <Plus size={14} />
-            Adicionar número
-          </button>
+  return (
+    <div className="space-y-4">
+      {!hideHeader ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h4 className="text-sm font-semibold text-slate-200">Contatos WhatsApp</h4>
+            <p className="mt-0.5 text-xs text-slate-500">{groupedHint}</p>
+          </div>
+          {addButton}
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-500">{groupedHint}</p>
+          {addButton}
         </div>
       )}
 
@@ -134,62 +138,65 @@ export default function SupplierContactsEditor({
         {contacts.map((contact, index) => (
           <div
             key={contact.id ?? `contact-${index}`}
-            className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-3"
+            className="rounded-lg border border-slate-800 bg-slate-950/40 p-4 space-y-4"
           >
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-mono uppercase text-slate-500">Contato {index + 1}</p>
+            <div className="flex items-center justify-between gap-2 min-h-8">
+              <p className="flex items-center gap-2 text-sm font-medium text-slate-200">
+                <span className="grid place-items-center size-6 rounded-md bg-slate-800 text-xs font-semibold text-slate-300 tabular-nums">
+                  {index + 1}
+                </span>
+                {contact.city.trim() ? `${contact.city.trim()} · ${contact.state}` : `Contato ${index + 1}`}
+              </p>
               {contacts.length > 1 && (
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
                   onClick={() => removeContact(index)}
-                  className="p-2 rounded-lg text-red-400 border border-slate-800 hover:bg-red-500/10 transition-colors"
                   aria-label="Remover contato"
+                  title="Remover contato"
+                  className="hover:text-red-400 hover:bg-red-500/10"
                 >
-                  <Trash2 size={14} />
-                </button>
+                  <Trash2 />
+                </Button>
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-slate-400">Cidade *</span>
-                <input
+            <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-3">
+              <Field label="Cidade" required>
+                <Input
                   type="text"
                   value={contact.city}
                   onChange={(e) => updateContact(index, { city: e.target.value })}
-                  placeholder="Ex: São Paulo"
-                  className="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-800 text-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500/50"
+                  placeholder="Ex.: São Paulo"
                 />
-              </label>
+              </Field>
 
-              <label className="block space-y-1.5">
-                <span className="text-xs font-medium text-slate-400">Estado (UF) *</span>
-                <select
+              <Field label="UF" required>
+                <Select
                   value={contact.state}
                   onChange={(e) => updateContact(index, { state: e.target.value })}
-                  className={cn(
-                    'w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-800',
-                    'text-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-emerald-500/50',
-                  )}
+                  aria-label="Estado (UF)"
                 >
                   {BRAZILIAN_UF.map((uf) => (
                     <option key={uf} value={uf}>
                       {uf}
                     </option>
                   ))}
-                </select>
-              </label>
+                </Select>
+              </Field>
             </div>
 
-            <div className="space-y-1.5">
-              <span className="text-xs font-medium text-slate-400">WhatsApp *</span>
-              <PhoneInput value={contact.phone} onChange={(phone) => updatePhone(index, phone)} />
-            </div>
+            <Field label="WhatsApp" required>
+              <PhoneInput
+                value={contact.phone}
+                onChange={(phone) => updatePhone(index, phone)}
+                className={phoneWrapperClass}
+                inputClassName={phoneInputClass}
+              />
+            </Field>
           </div>
         ))}
       </div>
-
-      <p className="text-[10px] text-slate-500">{groupedHint}</p>
     </div>
   );
 }

@@ -1,53 +1,44 @@
 import { useState } from 'react';
-import { BookOpen, CheckCircle2 } from 'lucide-react';
-import PageHeader from '../components/settings/PageHeader';
+import { BookOpen, Check, ChevronRight } from 'lucide-react';
+import { PageHeader, Card, Button } from '../components/ui';
 import GuiaTecnicoModal from '../components/GuiaTecnicoModal';
 import { TECH_GUIDES, type GuideId } from '../data/guiaTecnico';
-import { cn } from '../lib/utils';
 
 export default function GuiaTecnicoPage() {
   const [selectedId, setSelectedId] = useState<GuideId | null>(null);
   const selectedGuide = TECH_GUIDES.find((guide) => guide.id === selectedId) ?? null;
 
   return (
-    <div className="space-y-6 w-full pb-20">
-      <PageHeader
-        title="Guia Técnico de Aplicação"
-        description="Selecione uma categoria abaixo para acessar o guia completo de ferramentas, higiene, processos e checklist de qualidade."
-      />
+    <div className="space-y-6 w-full">
+      <PageHeader title="Guia técnico de aplicação" />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {TECH_GUIDES.map((guide) => {
           const Icon = guide.icon;
           return (
-            <div
-              key={guide.id}
-              className={cn(
-                'p-5 rounded-2xl border flex flex-col h-full transition-colors',
-                guide.border,
-                guide.lightBg,
-              )}
-            >
-              <div className="w-12 h-12 rounded-xl bg-slate-900/50 flex items-center justify-center mb-4 border border-white/5">
-                <Icon className={guide.colorClass} size={24} />
-              </div>
-              <h3 className="text-lg font-bold text-white mb-4">{guide.cardTitle}</h3>
-              <ul className="space-y-2 flex-1 mb-6 text-sm text-slate-300">
+            <Card key={guide.id} className="flex flex-col p-5 transition-colors hover:border-slate-700">
+              <span className="grid place-items-center size-10 rounded-lg bg-brand-500/10 text-brand-400 ring-1 ring-brand-500/20">
+                <Icon size={20} />
+              </span>
+              <h3 className="mt-4 text-[15px] font-semibold text-white">{guide.cardTitle}</h3>
+              <ul className="mt-3 mb-5 flex-1 space-y-2 text-sm text-slate-300">
                 {guide.cardItems.map((item) => (
                   <li key={item} className="flex gap-2">
-                    <CheckCircle2 size={16} className={cn('shrink-0 mt-0.5', guide.colorClass)} />
+                    <Check size={16} className="shrink-0 mt-0.5 text-slate-500" />
                     {item}
                   </li>
                 ))}
               </ul>
-              <button
-                type="button"
+              <Button
+                fullWidth
+                icon={<BookOpen />}
+                iconRight={<ChevronRight className="ml-auto" />}
                 onClick={() => setSelectedId(guide.id)}
-                className="w-full mt-auto py-2.5 bg-slate-900 hover:bg-slate-800 text-white border border-slate-700 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                aria-label={`Abrir guia: ${guide.cardTitle}`}
               >
-                <BookOpen size={14} /> Abrir Guia Técnico
-              </button>
-            </div>
+                Abrir guia
+              </Button>
+            </Card>
           );
         })}
       </div>

@@ -11,7 +11,6 @@ import {
   MessageCircle,
   Save,
   Trash2,
-  Truck,
   Users,
 } from 'lucide-react';
 import { supplierService } from '../../services/supplierService';
@@ -31,10 +30,24 @@ import SupplierContactsEditor, {
   type SupplierContactDraft,
 } from '../../components/admin/SupplierContactsEditor';
 import {
-  registrationStatusClass,
+  registrationStatusTone,
   SupplierAdminBackLink,
-  SupplierSectionIntro,
+  SupplierPartnersTable,
 } from '../../components/admin/supplierAdminUi';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  PageHeader,
+  Skeleton,
+  Tabs,
+  type TabItem,
+  useConfirm,
+} from '../../components/ui';
+import { isValidWhatsAppPhone } from '../../utils/phone';
 import SupplierAccessPanel from '../../components/admin/SupplierAccessPanel';
 import { digitsOnlyCnpj, formatCnpj } from '../../utils/cnpj';
 import { getMaterialLinesForBrand } from '../../utils/materialSelection';
@@ -77,6 +90,7 @@ export default function AdminSupplierDetailPage() {
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [hasPendingChange, setHasPendingChange] = useState(false);
+  const { confirm, dialog } = useConfirm();
 
   const load = () => {
     if (!supplierId) return;
@@ -162,7 +176,18 @@ export default function AdminSupplierDetailPage() {
 
   const handleDelete = async () => {
     if (!supplierId || !supplier) return;
-    if (!window.confirm(`Excluir permanentemente o fornecedor "${supplier.legalName}"?`)) return;
+    const confirmed = await confirm({
+      title: 'Excluir fornecedor?',
+      description: (
+        <>
+          O fornecedor <strong className="text-slate-200">{supplier.legalName}</strong> será excluído
+          permanentemente, com seus contatos e vínculos. Essa ação não pode ser desfeita.
+        </>
+      ),
+      confirmLabel: 'Excluir fornecedor',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     try {
       await supplierService.deleteSupplier(supplierId);
       navigate(ROUTES.admin.suppliers);
@@ -173,20 +198,25 @@ export default function AdminSupplierDetailPage() {
 
   if (error && !supplier) {
     return (
-      <div className="w-full space-y-4">
+      <div className="w-full space-y-6">
         <SupplierAdminBackLink />
-        <p className="text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl p-4">
+        <Alert tone="danger" title="Não foi possível abrir o fornecedor">
           {error}
-        </p>
+        </Alert>
       </div>
     );
   }
 
   if (!supplier) {
     return (
-      <div className="w-full space-y-4">
+      <div className="w-full space-y-6">
         <SupplierAdminBackLink />
-        <div className="h-48 rounded-2xl bg-slate-900/50 border border-slate-800 animate-pulse" />
+        <div className="space-y-3">
+          <Skeleton className="h-8 w-72 max-w-full" />
+          <Skeleton className="h-4 w-48" />
+        </div>
+        <Skeleton className="h-11 w-full" />
+        <Skeleton className="h-80 w-full rounded-xl" />
       </div>
     );
   }
@@ -194,263 +224,169 @@ export default function AdminSupplierDetailPage() {
   const displayName = values.legalName.trim() || supplier.legalName;
   const displayTrade = values.tradeName.trim() || supplier.tradeName;
   const contactCount = contactDrafts.filter(
-    (c) => c.city.trim() && c.state.trim() && c.phone.national.replace(/\D/g, '').length >= 10,
+    (c) => c.city.trim() && c.state.trim() && isValidWhatsAppPhone(c.phone.countryCode, c.phone.national),
   ).length;
 
+  const tabItems: TabItem<SupplierTab>[] = [
+    { value: 'empresa', label: 'Empresa', icon: <Building2 /> },
+    { value: 'contatos', label: 'WhatsApp', icon: <MessageCircle />, count: contactCount },
+    { value: 'vinculos', label: 'Marcas e linhas', icon: <Link2 />, count: productLinks.length },
+    {
+      value: 'acesso',
+      icon: <KeySquare />,
+      label: (
+        <>
+          Acesso
+          {hasPendingChange && (
+            <span className="size-2 rounded-full bg-amber-400" aria-label="alteração pendente" />
+          )}
+        </>
+      ),
+    },
+  ];
+
+  const saveButton = (
+    <Button variant="primary" icon={<Save />} loading={saving} onClick={() => void handleSave()}>
+      {saving ? 'Salvando…' : 'Salvar alterações'}
+    </Button>
+  );
+
   return (
-    <div className="w-full space-y-4 pb-8">
-      {/* Topo: voltar + ações */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <SupplierAdminBackLink />
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleToggleActive()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-700 text-slate-300 hover:bg-slate-800 transition-colors"
-          >
-            {values.isActive ? <Ban size={14} /> : <CheckCircle2 size={14} />}
-            {values.isActive ? 'Inativar' : 'Reativar'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleDelete()}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-red-500/30 text-red-400 hover:bg-red-500/10 transition-colors"
-          >
-            <Trash2 size={14} />
-            Excluir
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSave()}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-semibold transition-colors"
-          >
-            <Save size={14} />
-            {saving ? 'Salvando...' : 'Salvar alterações'}
-          </button>
-        </div>
-      </div>
-
-      {/* Resumo — largura total, 2 colunas no desktop */}
-      <div className="w-full rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900/90 via-slate-900/60 to-slate-950/90 overflow-hidden">
-        <div className="p-5 sm:p-6 lg:p-7">
-          <div className="grid grid-cols-1 xl:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] gap-5 xl:gap-8 items-start">
-            <div className="w-14 h-14 xl:w-16 xl:h-16 rounded-2xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center shrink-0">
-              <Truck className="text-amber-400" size={28} />
-            </div>
-
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-white">{displayName}</h1>
-                <span
-                  className={cn(
-                    'text-[10px] font-mono uppercase px-2 py-0.5 rounded-full border shrink-0',
-                    values.isActive
-                      ? 'text-emerald-400 border-emerald-500/30 bg-emerald-500/10'
-                      : 'text-red-400 border-red-500/30 bg-red-500/10',
-                  )}
-                >
-                  {values.isActive ? 'Ativo' : 'Inativo'}
-                </span>
-              </div>
-              {displayTrade && (
-                <p className="text-sm sm:text-base text-slate-400 mt-1">{displayTrade}</p>
-              )}
-              <p className="text-xs sm:text-sm font-mono text-slate-500 mt-2">{formatCnpj(values.cnpj)}</p>
-              <div className="flex flex-wrap gap-2 mt-3">
-                {values.registrationStatus.trim() && (
-                  <span
-                    className={cn(
-                      'inline-flex items-center gap-1 text-[10px] font-mono uppercase px-2 py-1 rounded-lg border',
-                      registrationStatusClass(values.registrationStatus),
-                    )}
-                  >
-                    <CheckCircle2 size={11} />
-                    {values.registrationStatus}
-                  </span>
-                )}
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase px-2 py-1 rounded-lg border text-slate-400 border-slate-700 bg-slate-900/50">
-                  <MessageCircle size={11} />
-                  {contactCount} contato{contactCount !== 1 ? 's' : ''}
-                </span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-mono uppercase px-2 py-1 rounded-lg border text-slate-400 border-slate-700 bg-slate-900/50">
-                  <Link2 size={11} />
-                  {productLinks.length} vínculo{productLinks.length !== 1 ? 's' : ''}
-                </span>
-              </div>
-            </div>
-
-            <div className="min-w-0 space-y-3 xl:border-l xl:border-slate-800/80 xl:pl-8">
-              {values.address.trim() && (
-                <div className="flex items-start gap-2.5 text-sm text-slate-400">
-                  <MapPin size={16} className="text-slate-500 shrink-0 mt-0.5" />
-                  <span className="leading-relaxed">{values.address}</span>
-                </div>
-              )}
-              {values.email.trim() && (
-                <div className="flex items-center gap-2.5 text-sm text-slate-400">
-                  <Mail size={16} className="text-slate-500 shrink-0" />
-                  <span className="break-all">{values.email}</span>
-                </div>
-              )}
-              {!values.address.trim() && !values.email.trim() && (
-                <p className="text-xs text-slate-600 italic">
-                  Endereço e e-mail aparecem aqui após consulta do CNPJ.
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Abas — largura total */}
-      <div className="sticky top-0 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-2.5 bg-slate-950/95 backdrop-blur-md border-y border-slate-800/80">
-        <div className="flex gap-1 overflow-x-auto pb-0.5 w-full">
-          {(
-            [
-              ['empresa', 'Empresa', Building2],
-              ['contatos', 'WhatsApp', MessageCircle],
-              ['vinculos', 'Marca / Linha', Link2],
-              ['acesso', 'Acesso', KeySquare],
-            ] as const
-          ).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={cn(
-                'inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap transition-colors border',
-                tab === id
-                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                  : 'text-slate-400 hover:bg-slate-800/80 border-transparent hover:border-slate-700',
-              )}
+    <div className="w-full space-y-6">
+      <PageHeader
+        eyebrow={<SupplierAdminBackLink />}
+        title={
+          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="break-words">{displayName}</span>
+            {values.isActive ? (
+              <Badge tone="success" dot size="md">
+                Ativo
+              </Badge>
+            ) : (
+              <Badge tone="neutral" dot size="md">
+                Inativo
+              </Badge>
+            )}
+          </span>
+        }
+        description={displayTrade || undefined}
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              icon={values.isActive ? <Ban /> : <CheckCircle2 />}
+              onClick={() => void handleToggleActive()}
             >
-              <Icon size={15} />
-              {label}
-              {id === 'acesso' && hasPendingChange && (
-                <span className="w-2 h-2 rounded-full bg-amber-400" aria-label="alteração pendente" />
-              )}
-            </button>
-          ))}
-        </div>
-      </div>
+              {values.isActive ? 'Inativar' : 'Reativar'}
+            </Button>
+            <Button variant="danger" icon={<Trash2 />} onClick={() => void handleDelete()}>
+              Excluir
+            </Button>
+            {/* A aba Acesso tem ações próprias; o "Salvar" do cadastro não vale lá. */}
+            {tab !== 'acesso' && saveButton}
+          </>
+        }
+        footer={
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-slate-400">
+            <span className="tabular-nums text-slate-300">{formatCnpj(values.cnpj)}</span>
+            {values.registrationStatus.trim() && (
+              <Badge tone={registrationStatusTone(values.registrationStatus)} dot>
+                Receita: {values.registrationStatus}
+              </Badge>
+            )}
+            {values.address.trim() && (
+              <span className="inline-flex items-start gap-1.5 min-w-0">
+                <MapPin size={14} className="mt-0.5 shrink-0 text-slate-500" />
+                <span className="leading-snug">{values.address}</span>
+              </span>
+            )}
+            {values.email.trim() && (
+              <span className="inline-flex items-center gap-1.5 min-w-0">
+                <Mail size={14} className="shrink-0 text-slate-500" />
+                <span className="break-all">{values.email}</span>
+              </span>
+            )}
+          </div>
+        }
+      />
+
+      <Tabs<SupplierTab> items={tabItems} value={tab} onChange={setTab} aria-label="Seções do fornecedor" />
 
       {hasPendingChange && tab !== 'acesso' && (
-        <button
-          type="button"
-          onClick={() => setTab('acesso')}
-          className="w-full text-left text-sm text-amber-200 bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3 hover:bg-amber-500/15"
+        <Alert
+          tone="warning"
+          title="Alteração pendente de aprovação"
+          action={
+            <Button variant="secondary" size="sm" onClick={() => setTab('acesso')}>
+              Analisar
+            </Button>
+          }
         >
-          O fornecedor pediu alteração de dados da empresa ou de marcas/linhas. Ver na aba Acesso.
-        </button>
+          O fornecedor pediu para mudar dados da empresa ou marcas/linhas.
+        </Alert>
       )}
 
       {/* Feedback */}
-      {error && (
-        <p className="text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">
-          {error}
-        </p>
-      )}
-      {saveMsg && (
-        <p className="text-emerald-400 text-sm bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-4 py-3">
-          {saveMsg}
-        </p>
-      )}
+      {error && <Alert tone="danger">{error}</Alert>}
+      {saveMsg && <Alert tone="success">{saveMsg}</Alert>}
 
-      {/* Conteúdo por aba — largura total */}
+      {/* Conteúdo por aba */}
       {tab === 'empresa' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 w-full">
-          <div
-            className={cn(
-              'bg-slate-900/40 border border-slate-800 rounded-2xl p-5 sm:p-6 lg:p-7',
-              values.partners.length > 0 ? 'xl:col-span-7' : 'xl:col-span-12',
-            )}
-          >
-            <SupplierSectionIntro
-              icon={Building2}
-              title="Dados da empresa"
-              description="Informações cadastrais e consulta de CNPJ via Brasil API."
-            />
-            <SupplierFormFields values={values} onChange={setValues} variant="detail" />
-          </div>
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 w-full">
+          <Card className={cn(values.partners.length > 0 ? 'xl:col-span-7' : 'xl:col-span-12')}>
+            <CardHeader icon={<Building2 />} title="Dados da empresa" />
+            <CardBody>
+              <SupplierFormFields values={values} onChange={setValues} variant="detail" />
+            </CardBody>
+          </Card>
 
           {values.partners.length > 0 && (
-            <div className="xl:col-span-5 bg-slate-900/40 border border-slate-800 rounded-2xl p-5 sm:p-6 lg:p-7">
-              <SupplierSectionIntro
-                icon={Users}
-                title="Quadro societário"
-                description="Dados obtidos na consulta do CNPJ."
-              />
-              <div className="overflow-x-auto rounded-xl border border-slate-800">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-slate-950/80 text-left">
-                      <th className="px-4 py-2.5 text-[10px] font-mono uppercase text-slate-500">
-                        Nome
-                      </th>
-                      <th className="px-4 py-2.5 text-[10px] font-mono uppercase text-slate-500">
-                        Qualificação
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/80">
-                    {values.partners.map((partner, index) => (
-                      <tr key={`${partner.name}-${index}`} className="hover:bg-slate-950/40">
-                        <td className="px-4 py-3 text-slate-200">{partner.name}</td>
-                        <td className="px-4 py-3 text-xs font-mono uppercase text-slate-500 whitespace-nowrap">
-                          {partner.role || '—'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <Card className="xl:col-span-5 self-start overflow-hidden">
+              <CardHeader icon={<Users />} title="Quadro societário" />
+              <SupplierPartnersTable partners={values.partners} />
+            </Card>
           )}
         </div>
       )}
 
       {tab === 'contatos' && (
-        <div className="w-full bg-slate-900/40 border border-slate-800 rounded-2xl p-5 sm:p-6 lg:p-7">
-          <SupplierSectionIntro
-            icon={MessageCircle}
-            title="Contatos WhatsApp"
-            description="Números por cidade/estado — usados no botão WhatsApp do orçamento."
-            accent="emerald"
-          />
-          <SupplierContactsEditor
-            contacts={contactDrafts}
-            onChange={setContactDrafts}
-            hideHeader
-            layout="grid"
-          />
-        </div>
+        <Card>
+          <CardHeader icon={<MessageCircle />} title="Contatos WhatsApp" />
+          <CardBody>
+            <SupplierContactsEditor contacts={contactDrafts} onChange={setContactDrafts} hideHeader layout="grid" />
+          </CardBody>
+        </Card>
       )}
 
       {tab === 'acesso' && (
-        <SupplierAccessPanel
-          supplier={supplier}
-          onApproved={load}
-          onPendingChange={setHasPendingChange}
-        />
+        <SupplierAccessPanel supplier={supplier} onApproved={load} onPendingChange={setHasPendingChange} />
       )}
 
       {tab === 'vinculos' && (
-        <div className="w-full bg-slate-900/40 border border-slate-800 rounded-2xl p-5 sm:p-6 lg:p-7">
-          <SupplierSectionIntro
-            icon={Link2}
-            title="Vínculos Marca / Linha"
-            description="Produtos atendidos por este fornecedor. A estrela indica o principal."
-          />
-          <SupplierProductLinksEditor
-            materials={materials}
-            links={productLinks}
-            onChange={setProductLinks}
-            hideHeader
-            layout="grid"
-          />
+        <Card>
+          <CardHeader icon={<Link2 />} title="Marcas e linhas" />
+          <CardBody>
+            <SupplierProductLinksEditor
+              materials={materials}
+              links={productLinks}
+              onChange={setProductLinks}
+              hideHeader
+              layout="grid"
+            />
+          </CardBody>
+        </Card>
+      )}
+
+      {tab !== 'acesso' && (
+        <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-slate-400">
+            Empresa, WhatsApp e marcas/linhas são salvos juntos.
+          </p>
+          {saveButton}
         </div>
       )}
+
+      {dialog}
     </div>
   );
 }

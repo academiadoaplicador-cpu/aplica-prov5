@@ -3,6 +3,7 @@ import { Plus, Star, Trash2 } from 'lucide-react';
 import { Material, SupplierProductLink } from '../../types';
 import { getMaterialBrands, getMaterialLinesForBrand } from '../../utils/materialSelection';
 import { cn } from '../../lib/utils';
+import { Button, Field, Select } from '../ui';
 
 interface SupplierProductLinksEditorProps {
   materials: Material[];
@@ -107,123 +108,121 @@ export default function SupplierProductLinksEditor({
 
   if (brands.length === 0) {
     return (
-      <p className="text-sm text-slate-500 bg-slate-950/50 border border-slate-800 rounded-xl p-4">
-        Cadastre materiais no catálogo antes de vincular fornecedores.
-      </p>
+      <div className="rounded-lg border border-dashed border-slate-700 bg-slate-950/40 px-4 py-6 text-center">
+        <p className="text-sm font-medium text-slate-200">Catálogo de materiais vazio</p>
+        <p className="mt-1 text-sm text-slate-400">Cadastre materiais no catálogo antes de vincular fornecedores.</p>
+      </div>
     );
   }
 
+  const addButton = (
+    <Button variant="secondary" size="sm" icon={<Plus />} onClick={addLink} disabled={!canAddMore}>
+      Adicionar vínculo
+    </Button>
+  );
+
+  const isGrid = layout === 'grid';
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {!hideHeader ? (
-        <div className="flex items-center justify-between gap-2">
-          <h4 className="text-sm font-bold text-white">Vínculos Marca / Linha</h4>
-          <button
-            type="button"
-            onClick={addLink}
-            disabled={!canAddMore}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 text-amber-300 border border-amber-500/30 hover:bg-amber-600/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          >
-            <Plus size={14} />
-            Adicionar
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h4 className="text-sm font-semibold text-slate-200">Marcas e linhas atendidas</h4>
+            {allowPrimary && (
+              <p className="mt-0.5 text-xs text-slate-500">
+                O fornecedor principal aparece no botão WhatsApp durante o orçamento.
+              </p>
+            )}
+          </div>
+          {addButton}
         </div>
       ) : (
-        <div className="flex justify-end mb-1">
-          <button
-            type="button"
-            onClick={addLink}
-            disabled={!canAddMore}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 text-amber-300 border border-amber-500/30 hover:bg-amber-600/30 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-          >
-            <Plus size={14} />
-            Adicionar vínculo
-          </button>
+        <div className={cn('flex flex-wrap items-center gap-3', allowPrimary ? 'justify-between' : 'justify-end')}>
+          {allowPrimary && (
+            <p className="text-xs text-slate-500">
+              O fornecedor principal (estrela) aparece no botão WhatsApp durante o orçamento.
+            </p>
+          )}
+          {addButton}
         </div>
       )}
 
       {links.length === 0 ? (
-        <p className="text-xs text-slate-500 italic">Nenhum vínculo — opcional no cadastro.</p>
+        <div className="rounded-lg border border-dashed border-slate-700 bg-slate-950/40 px-4 py-6 text-center">
+          <p className="text-sm font-medium text-slate-200">Nenhuma marca/linha vinculada</p>
+          <p className="mt-1 text-sm text-slate-400">Opcional. Use “Adicionar vínculo” para escolher do catálogo.</p>
+        </div>
       ) : (
-        <div
-          className={cn(
-            layout === 'grid'
-              ? 'grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3'
-              : 'space-y-2',
-          )}
-        >
+        <div className={cn(isGrid ? 'grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3' : 'space-y-2')}>
           {links.map((link, index) => {
             const lines = getMaterialLinesForBrand(materials, link.brand);
             return (
               <div
                 key={`${link.brand}-${link.line}-${index}`}
                 className={cn(
-                  'p-3 rounded-xl bg-slate-950/60 border border-slate-800',
-                  layout === 'grid'
-                    ? 'flex flex-col gap-2'
-                    : 'grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2',
+                  'rounded-lg border bg-slate-950/40 p-3 transition-colors',
+                  allowPrimary && link.isPrimary ? 'border-brand-500/40' : 'border-slate-800',
+                  isGrid
+                    ? 'flex flex-col gap-3'
+                    : 'grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 sm:items-end',
                 )}
               >
-                <label className="space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-slate-500 sm:sr-only">
-                    Marca
-                  </span>
-                  <select
-                    value={link.brand}
-                    onChange={(e) => updateLink(index, { brand: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-sm"
-                  >
-                    {brands.map((b) => (
-                      <option key={b} value={b}>
-                        {b}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="space-y-1">
-                  <span className="text-[10px] font-mono uppercase text-slate-500 sm:sr-only">
-                    Linha
-                  </span>
-                  <select
-                    value={link.line}
-                    onChange={(e) => updateLink(index, { line: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-white text-sm"
-                  >
-                    {lines.map((l) => (
-                      <option key={l} value={l}>
-                        {l}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <div className={cn('grid gap-3', isGrid ? 'grid-cols-2' : 'contents')}>
+                  <Field label="Marca" className={cn(!isGrid && '[&>label]:sm:sr-only')}>
+                    <Select value={link.brand} onChange={(e) => updateLink(index, { brand: e.target.value })}>
+                      {brands.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Linha" className={cn(!isGrid && '[&>label]:sm:sr-only')}>
+                    <Select value={link.line} onChange={(e) => updateLink(index, { line: e.target.value })}>
+                      {lines.map((l) => (
+                        <option key={l} value={l}>
+                          {l}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </div>
                 <div
                   className={cn(
                     'flex items-center gap-1 shrink-0',
-                    layout === 'grid' ? 'justify-end pt-1' : 'justify-end sm:justify-start',
+                    isGrid ? 'justify-between border-t border-slate-800/80 pt-3' : 'justify-end',
                   )}
                 >
-                  {allowPrimary && (
+                  {allowPrimary ? (
                     <button
                       type="button"
-                      title="Marcar como principal"
+                      title={link.isPrimary ? 'Fornecedor principal desta marca/linha' : 'Marcar como principal'}
+                      aria-pressed={link.isPrimary}
                       onClick={() => setPrimary(index)}
                       className={cn(
-                        'p-2 rounded-lg border transition-colors',
+                        'inline-flex items-center gap-1.5 h-8 rounded-lg px-2.5 text-xs font-medium transition-colors [&_svg]:size-4',
                         link.isPrimary
-                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                          : 'text-slate-500 border-slate-800 hover:text-amber-300',
+                          ? 'bg-brand-500/10 text-brand-300 ring-1 ring-inset ring-brand-500/25'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-800/70',
                       )}
                     >
-                      <Star size={16} className={link.isPrimary ? 'fill-current' : ''} />
+                      <Star className={link.isPrimary ? 'fill-current' : ''} />
+                      <span className={cn(!isGrid && 'sr-only')}>{link.isPrimary ? 'Principal' : 'Tornar principal'}</span>
                     </button>
+                  ) : (
+                    isGrid && <span />
                   )}
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
                     onClick={() => removeLink(index)}
-                    className="p-2 rounded-lg text-red-400 border border-slate-800 hover:bg-red-500/10 transition-colors"
+                    aria-label="Remover vínculo"
+                    title="Remover vínculo"
+                    className="hover:text-red-400 hover:bg-red-500/10"
                   >
-                    <Trash2 size={16} />
-                  </button>
+                    <Trash2 />
+                  </Button>
                 </div>
               </div>
             );
@@ -231,14 +230,9 @@ export default function SupplierProductLinksEditor({
         </div>
       )}
 
-      <p className="text-[10px] text-slate-500">
-        {allowPrimary && 'O fornecedor principal aparece no botão WhatsApp durante o orçamento.'}
-        {!canAddMore && links.length > 0 && (
-          <span className="block mt-1 text-amber-500/80">
-            Todos os pares Marca/Linha do catálogo já foram vinculados.
-          </span>
-        )}
-      </p>
+      {!canAddMore && links.length > 0 && (
+        <p className="text-xs text-slate-500">Todos os pares marca/linha do catálogo já foram vinculados.</p>
+      )}
     </div>
   );
 }

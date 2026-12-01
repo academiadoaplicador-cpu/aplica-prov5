@@ -14,6 +14,8 @@ export interface AutomotiveBudgetDraft {
   budgetType: 'Completo' | 'Parcial';
   selectedPieces: string[];
   selectedMaterialId: string;
+  /** false = orçamento só de serviço (sem material). Ausente em rascunhos antigos = true. */
+  includeMaterial?: boolean;
   customPricePerM2: number | null;
   customTotalPrice: number | null;
   selectedRollWidth: number | null;
@@ -34,6 +36,8 @@ export interface DecorativeBudgetDraft {
   syncedApplianceId: string | null;
   items: DecorativeItem[];
   selectedMaterialId: string;
+  /** false = orçamento só de serviço (sem material). Ausente em rascunhos antigos = true. */
+  includeMaterial?: boolean;
   customPricePerM2: number | null;
   customTotalPrice: number | null;
   selectedRollWidth: number | null;

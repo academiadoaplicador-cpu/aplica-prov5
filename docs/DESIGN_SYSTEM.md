@@ -1,354 +1,110 @@
-# Aplica Pro — Design System (v1)
+# Aplica PRO — Design System v2
 
-Documento de referência para designers de sistema e UI. Descreve o estado atual da interface implementada no produto e a direção visual desejada.
+Referência para quem mexe no front. Vale para a área do aplicador e para o painel administrativo.
+Tokens em `src/index.css`. Componentes em `src/components/ui/` (importe de `../ui` ou `../../components/ui`).
 
-**Produto:** Aplica Pro — plataforma de orçamentação para instalação de vinil (automotivo e decorativo).  
-**Stack UI:** React + Tailwind CSS v4, tema escuro, ícones Lucide.  
-**Idioma da interface:** Português (BR).
-
----
-
-## 1. Visão geral
-
-### 1.1 Personalidade da marca
-- **Profissional e técnica** — voltada a instaladores e gestores de negócio.
-- **Escura e focada** — reduz fadiga em uso prolongado; destaque em dados e números.
-- **Clara na hierarquia** — títulos fortes, metadados discretos, ações sempre visíveis no topo da página de gestão.
-
-### 1.2 Referência de layout (gestão de catálogo)
-As páginas de **Catálogo Profissional**, **Base de Veículos** e **Base de Eletrodomésticos** seguem um padrão inspirado em listagens administrativas modernas (título à esquerda, ações à direita, busca full-width, contador “Exibindo X de Y”, lista/tabela abaixo).
-
-> **Nota para o designer:** A referência enviada pelo cliente usa fundo claro e verde floresta. No app atual o tema é **dark**; ao propor evoluções, manter contraste AA e adaptar o verde primário (`emerald`) ao fundo escuro, ou documentar uma futura variante light se for escopo.
+**Stack:** React 19 + Tailwind CSS v4, tema escuro, ícones [Lucide](https://lucide.dev/icons/) (`lucide-react`).
 
 ---
 
-## 2. Fundamentos
-
-### 2.1 Paleta de cores
-
-#### Superfícies (background)
-| Token | Hex (aprox.) | Uso |
-|--------|----------------|-----|
-| `slate-950` | `#020617` | Fundo global da aplicação, sidebar |
-| `slate-900` | `#0f172a` | Cards, painéis, inputs |
-| `slate-900/50` | — | Sidebar com leve transparência + blur |
-| `slate-950/60` | — | Área interna de tabelas |
-
-#### Bordas
-| Token | Uso |
-|--------|-----|
-| `slate-900` | Divisores fortes (sidebar, rodapé nav) |
-| `slate-800` | Bordas de cards, tabelas, inputs |
-| `slate-700` | Bordas de botões secundários, inputs em foco leve |
-
-#### Texto
-| Token | Uso |
-|--------|-----|
-| `white` | Títulos de página (H1) |
-| `slate-200` | Texto de corpo, células de tabela |
-| `slate-300` | Números destacados no contador |
-| `slate-400` | Ícones inativos, links secundários |
-| `slate-500` | Subtítulos, placeholders, labels de coluna |
-| `slate-600` | Texto terciário, numeração de linha (#) |
-
-#### Cor de marca — Indigo (ações gerais, navegação ativa)
-| Token | Uso |
-|--------|-----|
-| `indigo-400` | Tagline da marca, links, sort ativo na tabela |
-| `indigo-500` | Focus ring, seleção de texto |
-| `indigo-600` | Botões primários em login/calculadoras, item de menu ativo (fundo) |
-| `indigo-600/10` + `border-indigo-500/20` | Estado ativo do menu lateral |
-
-#### Cor de ação primária — Emerald (CTAs de gestão / cadastro)
-| Token | Uso |
-|--------|-----|
-| `emerald-700` | Botão primário: “Novo material”, “Novo veículo”, “Novo eletro” |
-| `emerald-600` | Hover do botão primário |
-| `emerald-400` | Valores monetários na tabela, badges de eletros |
-| `emerald-500/10` | Tags “recomendado para”, feedback de sucesso |
-
-#### Semânticas
-| Situação | Cores |
-|----------|--------|
-| Sucesso | `emerald-400/500` em texto e bordas suaves |
-| Aviso | `amber-400` (ex.: veículo com medidas parciais) |
-| Erro / excluir | `red-400/500` em hover de ícone lixeira e logout |
-| Info / importação com ressalvas | `amber-200` em alertas de importação |
-
-### 2.2 Tipografia
-
-| Família | Papel | Pesos usados |
-|---------|--------|----------------|
-| **Inter** | UI geral, títulos, botões, tabelas | 300, 400, 600, 800 |
-| **JetBrains Mono** | Labels técnicos, cabeçalhos de coluna, tags, contadores | 400, 700 |
-
-#### Escala tipográfica (implementada)
-| Elemento | Tamanho | Peso | Observação |
-|----------|---------|------|------------|
-| H1 (título de página) | 26–28px (`text-2xl` / `1.65rem`) | Bold | `tracking-tight`, branco |
-| Subtítulo de página | 14px (`text-sm`) | Regular | `slate-500`, max-width ~36rem |
-| H4 (título de bloco) | 14px | Bold | Dentro de painéis colapsáveis |
-| Corpo / célula | 14px (`text-sm`) | Regular / Medium | — |
-| Label técnico | 10px | Mono, uppercase | `tracking-widest`, `slate-500` |
-| Micro UI (menu section) | 10px | Mono, uppercase | “Calculadoras”, “Gestão” |
-
-### 2.3 Raio, sombra e espaçamento
-
-| Propriedade | Valor típico | Uso |
-|-------------|--------------|-----|
-| Border radius | `12px` (`rounded-xl`) | Botões, inputs, busca |
-| Border radius | `16px` (`rounded-2xl`) | Painéis, cards de auth |
-| Border radius | `8px` (`rounded-lg`) | Itens de menu, tags |
-| Sombra | `shadow-md shadow-emerald-950/40` | Botão primário |
-| Sombra | `shadow-2xl` | Card de login |
-| Padding página | `32px` (`p-8`) | Área principal |
-| Gap entre seções | `24px` (`space-y-6`) | Entre header e lista |
-| Largura máx. conteúdo | `72rem` (`max-w-6xl`) | Páginas de gestão |
-
-### 2.4 Ícones
-- Biblioteca: **Lucide React**, traço 1.5–2px, tamanhos 12–20px conforme contexto.
-- Ícones sempre acompanham rótulo em botões de ação (nunca ícone solto sem `aria-label` em produção).
-
----
-
-## 3. Arquitetura de layout
-
-### 3.1 Shell da aplicação (logado)
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│ SIDEBAR (fixa 256px)  │  MAIN (margin-left 256px, p-32px)   │
-│ Logo + tagline        │                                     │
-│ Nav agrupada          │  [Conteúdo da rota]                 │
-│ Perfil + Sair         │                                     │
-└─────────────────────────────────────────────────────────────┘
-```
-
-- **Sidebar:** `w-64`, fundo `slate-950/50`, `backdrop-blur-xl`, borda direita `slate-900`.
-- **Main:** animação suave de entrada (`opacity` + `translateY` 10px, 200ms).
-
-### 3.2 Mapa de navegação
-
-| Grupo | Item | Rota | Público |
-|-------|------|------|---------|
-| — | Início | `/` | Todos |
-| — | Custos | `/custos` | Todos |
-| Calculadoras | Automotivo | `/automotivo` | Todos |
-| Calculadoras | Decorativo | `/decorativo` | Todos |
-| Gestão | Catálogo Profissional | `/catalogo` | Admin |
-| Gestão | Base de Veículos | `/base-veiculos` | Admin |
-| Gestão | Base de Eletros | `/base-eletros` | Admin |
-| Gestão | Orçamento | `/orcamento` | Todos |
-| Rodapé | Perfil | `/perfil` | Todos |
-| — | Entrar | `/entrar` | Visitante |
-
-### 3.3 Item de menu (NavItem)
-- **Inativo:** texto `slate-400`, ícone `slate-500`, hover `bg-slate-900`.
-- **Ativo:** fundo `indigo-600/10`, borda `indigo-600/20`, texto `indigo-400`, bolinha indicadora à direita.
-- Padding: `12px`, `rounded-lg`, gap ícone-texto `12px`.
-
----
-
-## 4. Padrão de página de gestão (template)
-
-Aplica-se a: **Catálogo Profissional**, **Base de Veículos**, **Base de Eletrodomésticos**.
-
-### 4.1 Estrutura vertical
-
-```
-┌─ Page Header ───────────────────────────────────────────────┐
-│  [H1 + subtítulo]                    [Botões ação direita]  │
-│  [Opcional: feedback import / formulário lote]              │
-└─────────────────────────────────────────────────────────────┘
-┌─ Page Panel (lista) ──────────────────────────────────────────┐
-│  [Campo busca full-width]                                   │
-│  Exibindo {n} de {total} {entidade}                         │
-│  ┌─ Tabela ordenável ─────────────────────────────────────┐ │
-│  │ # │ Col1 │ Col2 │ ... │ Ações                          │ │
-│  └────────────────────────────────────────────────────────┘ │
-│  [Linha expandida: formulário de edição ao selecionar]      │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### 4.2 Cabeçalho (PageHeader)
-
-| Zona | Conteúdo |
-|------|----------|
-| Esquerda | Título H1 + descrição (“Gerencie os…”) |
-| Direita | Grupo de botões com wrap em mobile |
-| Abaixo (footer) | Alertas de importação ou painel “cadastro em lote” |
-
-**Comportamento responsivo:** em `< lg`, título empilha acima dos botões; botões alinhados à esquerda com `flex-wrap`.
-
-### 4.3 Botões de página (PageButton)
-
-| Variante | Visual | Uso |
-|----------|--------|-----|
-| **secondary** | Fundo `slate-900`, borda `slate-700`, texto `slate-200` | Importar planilha, Salvar, Cadastro em lote |
-| **primary** | Fundo `emerald-700`, hover `emerald-600`, texto branco | Criar novo registro (+ Novo …) |
-| **loading** | Spinner substitui ícone | Durante importação |
-
-Dimensões: `px-16px py-10px`, `rounded-xl`, `text-sm`, `font-medium`, gap ícone 8px.
-
-**Ordem sugerida dos botões (direita → esquerda visual):**  
-`Importar` · `Lote` (se aplicável) · `Salvar` · **`+ Novo`** (primário, último à direita).
-
-### 4.4 Painel de lista (PagePanel)
-- Container: `rounded-2xl`, borda `slate-800`, fundo `slate-900/40`.
-- Sem título duplicado — o H1 da página já identifica o contexto.
-
----
-
-## 5. Tabela de dados (DataTable)
-
-### 5.1 Busca
-- Largura: **100%** do painel.
-- Ícone lupa à esquerda (`18px`), padding esquerdo ~44px.
-- Placeholder: “Buscar material, marca, linha…” (adaptar por entidade).
-- Focus: anel `emerald-600/30`, borda `emerald-600/40`.
-
-### 5.2 Contador
-Texto: **“Exibindo {filtrados} de {total} {materiais|veículos|eletrodomésticos}”**  
-- Números em `slate-300` semibold.  
-- Menção “· filtro ativo” quando há busca.
-
-### 5.3 Cabeçalho da tabela
-- Sticky no topo do scroll.
-- Fonte mono, `10px`, uppercase, `tracking-widest`, cor `slate-500`.
-- Colunas ordenáveis: ícone `ArrowUpDown` / `ArrowUp` / `ArrowDown` em `indigo-400` quando ativo.
-- Primeira coluna fixa: **#** (índice da linha), largura ~48px, centralizado.
-
-### 5.4 Linhas
-- Zebra suave: linhas pares `slate-950/40`, ímpares `slate-900/20`.
-- Hover: `slate-800/50` (quando clicável).
-- Selecionada (edição): fundo `indigo-950/40`, ring interno `indigo-500/30`.
-- Altura de linha confortável (~48px+).
-
-### 5.5 Colunas por entidade
-
-**Materiais (Catálogo)**  
-`#` · Nome/Produto · Marca · Linha · Tipo · Cor · R$/m² · Uso (tags) · Ações
-
-**Veículos**  
-`#` · Fabricante · Modelo · Ano · Porte · Medidas (Completo/Parcial) · Ações
-
-**Eletrodomésticos**  
-`#` · Marca · Tipo · Modelo · Larg. · Alt. · Prof. · Ações
-
-### 5.6 Ações por linha
-- **Editar** (lápis): hover `indigo-400`.
-- **Excluir** (lixeira): hover `red-400`.
-- Clique na linha também abre edição (acessibilidade: manter botões com área de toque).
-
-### 5.7 Linha expandida (edição)
-- Ocupa largura total (`colspan`).
-- Fundo `slate-900/60`, padding generoso.
-- Label “Editar registro” em mono uppercase `indigo-400` ou `emerald-400` conforme módulo.
-- Formulário em grid responsivo (2–3 colunas desktop).
-
----
-
-## 6. Outros componentes
-
-### 6.1 SettingsBlock (legado / secundário)
-Usado onde ainda há seções colapsáveis com título próprio.
-
-| Variante | Fundo | Borda |
-|----------|--------|-------|
-| `entry` | Gradiente `indigo-950/30` → `slate-950/20` | `indigo-500/20` |
-| `registered` | `slate-950/50` | `slate-800` |
-
-### 6.2 Feedback de importação (ImportFeedback)
-- Sucesso: borda/fundo `emerald-500/5`, texto `emerald-200`.
-- Com erros: `amber-500/5`, lista de erros em `amber-300/80`.
-
-### 6.3 Estado vazio (EmptyCatalog)
-- Borda tracejada `slate-800`, padding vertical generoso, texto `slate-500` centralizado.
-
-### 6.4 Calculadoras (Automotivo / Decorativo)
-- Cards escuros com selects em cascata (marca → modelo → ano).
-- Botões de tipo de orçamento (Completo / Parcial).
-- Destaque **indigo** para fluxo automotivo, **emerald** para decorativo.
-- Mantêm padrão de inputs: `bg-slate-950`, `border-slate-800`, `rounded-xl`.
-
-### 6.5 Autenticação (`/entrar`)
-- Card central `glass`: blur + borda `slate-800`.
-- CTA principal: **indigo-600** (diferente das páginas de gestão).
-- Inputs iguais ao restante do sistema.
-
----
-
-## 7. Motion e interação
-
-| Interação | Comportamento |
-|-----------|----------------|
-| Troca de rota | Fade + slide Y 10px, 200ms |
-| Expandir linha de tabela | Conteúdo abaixo da linha (sem modal) |
-| Colapsar bloco | Chevron rotaciona 180°, height animate |
-| Botões | `transition-all`, scale sutil no active (`active:scale-95`) em CTAs importantes |
-| Scrollbar | 6px, thumb `slate-800`, hover `slate-700` |
-
----
-
-## 8. Acessibilidade (diretrizes)
-
-- Contraste mínimo **WCAG AA** para texto em `slate-500` sobre `slate-950` — validar em auditoria.
-- Focus visível em inputs (`ring-2`) e itens de menu.
-- Botões apenas com ícone devem ter `aria-label` (editar, excluir).
-- Tabelas: considerar `scope="col"` em `<th>` em evolução semântica.
-- Ordenação: indicar coluna ativa visualmente (já implementado).
-
----
-
-## 9. Assets de marca
-
-| Arquivo | Uso |
-|---------|-----|
-| `/public/login.png` | Logo na sidebar e tela de login |
-| `/public/logo.png` | Marca alternativa |
-| `/public/favicon.ico` | Favicon |
-
-**Tagline:** “Instalação Inteligente” — mono, `indigo-400`, 10px, uppercase, tracking largo.
-
----
-
-## 10. Entregáveis sugeridos para o designer
-
-1. **Figma library** com tokens de cor, tipo e espaçamento alinhados a esta doc.  
-2. **Componentes:** PageHeader, PageButton (2 variantes), DataTable, NavItem, Input, Empty state.  
-3. **Templates de página:** Gestão (catálogo), Calculadora, Dashboard, Login.  
-4. **Variante light (opcional):** se o cliente quiser aproximar da referência clara, propor mapeamento 1:1 dos tokens dark → light.  
-5. **Ícones:** manter consistência com Lucide ou definir set proprietário equivalente.  
-6. **Responsivo:** breakpoints `sm` (640), `lg` (1024) — header de gestão e tabela com scroll horizontal.
-
----
-
-## 11. Stack técnica (para handoff dev)
-
-| Item | Tecnologia |
-|------|------------|
-| Framework | React 19 + Vite |
-| Estilos | Tailwind CSS v4 (`@theme` em `src/index.css`) |
-| Roteamento | React Router v7 |
-| Ícones | lucide-react |
-| Animação | motion (Framer Motion) |
-| Fontes | Google Fonts — Inter, JetBrains Mono |
-
-**Arquivos de referência no código:**
-- Layout: `src/components/layout/AppLayout.tsx`
-- Header gestão: `src/components/settings/PageHeader.tsx`
-- Botões: `src/components/settings/PageButton.tsx`
-- Tabela: `src/components/settings/DataTable.tsx`
-- Páginas: `src/pages/CatalogPage.tsx`, `VehiclesPage.tsx`, `AppliancesPage.tsx`
-
----
-
-## 12. Changelog desta versão
-
-| Data | Alteração |
-|------|-----------|
-| 2026-05 | Páginas de gestão separadas em 3 rotas; layout header esquerda/direita; tabela ordenável com busca e contador; CTA primário emerald. |
-
----
-
-*Documento gerado a partir do código em produção no repositório Aplica Pro. Para dúvidas de implementação, alinhar com o time de desenvolvimento.*
+## 1. Princípios
+
+1. **Profissional e calmo.** Uma cor de destaque (azul da marca), o resto em tons de cinza-azulado. Cor serve para dar significado, não para decorar.
+2. **Hierarquia pelo tamanho e peso, não por CAIXA ALTA.** Nada de rótulos em mono + uppercase + tracking largo, nada de itálico decorativo, nada de `font-black`.
+3. **Consistência > criatividade local.** Se já existe componente em `ui/`, use. Se não existe, siga os tokens abaixo.
+4. **Toda tela tem os 3 estados:** carregando (Skeleton/LoadingBlock), vazio (EmptyState com próxima ação) e erro (Alert).
+5. **Mobile primeiro de verdade:** alvos de toque ≥ 40px, `text-base` em inputs no mobile (evita zoom do iOS), ações empilhadas em telas estreitas.
+
+## 2. Cores
+
+| Papel | Classe | Uso |
+|---|---|---|
+| Fundo da aplicação | `bg-slate-950` | body, sidebar |
+| Superfície (card) | `bg-slate-900/50` + `border-slate-800` | cards, painéis, tabelas |
+| Superfície interna | `bg-slate-950/60` | inputs, blocos dentro de card |
+| Hover de superfície | `bg-slate-800/30`–`/70` | linhas de tabela, itens de menu |
+| Borda padrão | `border-slate-800` | cards, divisores |
+| Borda de controle | `border-slate-700/80` | inputs, botão secundário |
+| Texto principal | `text-white` (títulos) / `text-slate-200` (corpo) | |
+| Texto secundário | `text-slate-400` | descrições, rótulos |
+| Texto terciário | `text-slate-500` | dicas, metadados, placeholders |
+| **Marca / ação primária** | `brand-600` (bg), `brand-400` (texto/ícone) | botão primário, item ativo, links, foco |
+| Sucesso | `emerald-*` | status finalizado/aprovado, disponível |
+| Atenção | `amber-*` | pendente, aguardando, dados parciais |
+| Erro / destrutivo | `red-*` | excluir, recusado, erro |
+| Informação | `sky-*` | avisos neutros |
+
+- `indigo-*` foi remapeado para `brand-*` (legado), mas **use `brand-*` em código novo**.
+- **Não use** amber como cor de destaque de área (o admin usava). Amber = atenção.
+- **Não use** emerald como botão primário genérico. Primário = `brand`. Emerald só em ação de confirmação/sucesso (`variant="success"`).
+- Valores monetários: `text-white` ou `text-slate-200` com `tabular-nums`; verde só quando o significado é "lucro/recebido".
+
+## 3. Tipografia (Inter)
+
+| Papel | Classe |
+|---|---|
+| Título de página (H1) | `text-2xl font-semibold tracking-tight text-white` → use `<PageHeader>` |
+| Título de card/seção | `text-[15px] font-semibold text-white` → use `<CardHeader>` |
+| Subtítulo de grupo | `text-sm font-semibold text-slate-200` → use `<SectionLabel>` |
+| Corpo | `text-sm text-slate-300` |
+| Rótulo de campo | `text-sm font-medium text-slate-300` → `<Label>` / `<Field>` |
+| Dica / metadado | `text-xs text-slate-500` |
+| Cabeçalho de tabela | `text-xs font-medium text-slate-400` (caixa normal) |
+| Número grande (KPI) | `text-2xl font-semibold tabular-nums` → `<StatCard>` |
+
+- Pesos permitidos: 400, 500, 600, 700. `font-black` e `font-extrabold` não.
+- `font-mono` **só** para código, IDs técnicos, placas, medidas lado a lado (se ajudar o alinhamento). Para números use `tabular-nums`.
+- `uppercase` só em siglas (UF, CNPJ, PDF). Nunca em títulos, botões ou rótulos.
+
+## 4. Espaçamento, raio e elevação
+
+- Espaçamento da página: `space-y-6` entre blocos; `gap-4`/`gap-6` em grids.
+- Padding de card: `p-5` (mobile `p-4`).
+- Raios: controles `rounded-lg` (8px), cards `rounded-xl` (12px), modais `rounded-xl`/bottom-sheet `rounded-t-2xl`. Não usar `rounded-3xl`.
+- Sombra: cards usam `shadow-(--shadow-card)`; popovers/modais `shadow-(--shadow-pop)`. Nada de sombras coloridas grandes (`shadow-indigo-900/40`).
+- Sem `backdrop-blur` em cards comuns (só em overlays e barras fixas).
+
+## 5. Componentes (`src/components/ui`)
+
+| Componente | Quando usar |
+|---|---|
+| `Button` / `buttonClass()` | Todo botão. Variantes: `primary` (1 por tela/área), `secondary`, `ghost`, `danger`, `success`, `link`. Tamanhos: `sm`, `md`, `lg`, `icon`, `icon-sm`. Props `icon`, `iconRight`, `loading`, `fullWidth`. `buttonClass()` aplica o mesmo visual em `<Link>`. |
+| `Card`, `CardHeader`, `CardBody`, `CardFooter` | Blocos de conteúdo. |
+| `PageHeader` | Topo de toda página: `title`, `description`, `eyebrow`, `actions`, `footer`. |
+| `StatCard` | KPIs. `tone` colore só o ícone. |
+| `Badge` + `budgetStatusTone()` | Status e categorias. `dot` para status. |
+| `Field`, `Label`, `Input`, `Select`, `Textarea`, `inputClass` | Formulários. `inputClass` para inputs com wrapper próprio (ícone/sufixo). |
+| `Tabs` | `underline` para navegação de seção; `segmented` para filtros. |
+| `TableWrap`, `Table`, `THead`, `Th`, `TBody`, `Tr`, `Td` | Tabelas. No mobile, prefira lista de cards se a tabela tiver > 4 colunas. |
+| `EmptyState`, `Alert`, `Skeleton`, `LoadingBlock` | Estados de tela. |
+| `Dialog`, `overlayClass`, `dialogPanelClass` | Modais (bottom-sheet no mobile). |
+| `SectionLabel` | Subtítulo de grupo dentro da página. |
+
+## 6. Ícones (Lucide)
+
+- Catálogo: https://lucide.dev/icons/ — importe de `lucide-react`.
+- Tamanhos: 16px em botões/inputs/badges, 18px na navegação, 20px em destaque de card, 22px na barra inferior mobile. Os componentes `ui/` já dimensionam o SVG filho.
+- Ícone de título de card fica dentro de um quadrado `size-8 rounded-lg bg-slate-800/80` (já no `CardHeader`).
+- Um ícone por conceito no sistema todo: orçamento `FileText`, pedidos `Inbox`, automotivo `Car`, decorativo `Home`, base de veículos `CarFront`, custos `Calculator`, fornecedor `Truck`, promoção `Megaphone`, usuário `Users`/`UserRound`, admin `Shield`, catálogo `Package`, eletros `Refrigerator`, excluir `Trash2`, editar `Pencil`, salvar `Save`, novo `Plus`, buscar `Search`, voltar `ArrowLeft`.
+- Nada de ícone gigante decorativo com opacidade no fundo de card.
+
+## 7. Texto da interface
+
+- Português do Brasil, frases em caixa normal ("Novo orçamento", não "NOVO ORÇAMENTO" nem "Novo Orçamento").
+- Botões dizem a ação: "Salvar alterações", "Cadastrar aplicador", "Excluir material".
+- Estados vazios explicam e oferecem a ação: "Nenhum orçamento ainda — crie o primeiro na calculadora."
+- Use reticências tipográficas: "Carregando…".
+
+## 8. Layout
+
+- Shell (`components/layout/AppLayout.tsx`): sidebar fixa de 256px no desktop (grupos: Visão geral, Calculadoras, Ferramentas, Administração; cartão do usuário no rodapé); no mobile, header com título + barra inferior com 5 itens e painel "Mais".
+- Conteúdo centralizado em `max-w-[1400px]` com padding responsivo; as páginas **não** devem adicionar padding lateral próprio nem `pb-20`.
+- Área admin (`AdminLayout`): título da seção + abas sublinhadas. As páginas internas (detalhe/cadastro) trazem o próprio título com link "Voltar".
+
+## 9. Tema claro e escuro
+
+- O tema fica em `<html data-theme="light">` (sem o atributo = escuro). A escolha é salva em `localStorage` (`aplica:tema`) e aplicada por um script em `index.html` antes do React, para não piscar. Controle: `src/lib/theme.ts` (`useTheme`) e o botão `src/components/ThemeToggle.tsx`.
+- **Escreva as telas como sempre (classes do tema escuro).** No claro, `src/index.css` inverte a escala `slate`, troca `white` pela cor de texto principal e escurece os tons 200–400 de brand/emerald/amber/red/sky (texto colorido continua legível).
+- Texto branco sobre fundo colorido sólido (`bg-brand-600`, `bg-emerald-600`, `bg-red-600`…) continua branco automaticamente. Para branco fixo em outro contexto, use `text-on-accent` / `bg-on-accent`.
+- Fundo escurecido atrás de modal/painel: adicione a classe `scrim` (já está em `overlayClass`).
+- Logos com partes brancas (`/logo.png`, `/login.png`) recebem um filtro no claro; imagens novas com branco precisam do mesmo tratamento.

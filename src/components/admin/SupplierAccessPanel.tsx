@@ -4,11 +4,20 @@ import { Supplier, SupplierAccount, SupplierChangeRequest } from '../../types';
 import { supplierService } from '../../services/supplierService';
 import { formatCnpj } from '../../utils/cnpj';
 import { ROUTES } from '../../routes/paths';
-import { cn } from '../../lib/utils';
-import { SupplierSectionIntro } from './supplierAdminUi';
-
-const inputClass =
-  'w-full px-3 py-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-amber-500/50';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardFooter,
+  CardHeader,
+  Field,
+  Input,
+  Skeleton,
+  Textarea,
+  useConfirm,
+} from '../ui';
 
 /** Senha provisória que atende à política (letra, número e caractere especial). */
 function generatePassword(): string {
@@ -41,9 +50,9 @@ function linkLabel(l: { brand: string; line: string }) {
 function DiffRow({ label, current, requested }: { label: string; current: string; requested: string }) {
   return (
     <tr className="align-top">
-      <td className="px-3 py-2.5 text-[10px] font-mono uppercase text-slate-500 whitespace-nowrap">{label}</td>
-      <td className="px-3 py-2.5 text-sm text-slate-400 line-through decoration-slate-600">{current || '—'}</td>
-      <td className="px-3 py-2.5 text-sm text-amber-200 font-medium">{requested || '—'}</td>
+      <td className="px-4 py-3 text-sm text-slate-400 whitespace-nowrap">{label}</td>
+      <td className="px-4 py-3 text-sm text-slate-500 line-through decoration-slate-600">{current || '—'}</td>
+      <td className="px-4 py-3 text-sm text-white font-medium">{requested || '—'}</td>
     </tr>
   );
 }
@@ -57,17 +66,27 @@ function LinksDiff({ current, requested }: { current: Supplier['productLinks']; 
   const kept = requested.filter((l) => currentKeys.has(key(l)));
   return (
     <tr className="align-top">
-      <td className="px-3 py-2.5 text-[10px] font-mono uppercase text-slate-500 whitespace-nowrap">Marcas / linhas</td>
-      <td colSpan={2} className="px-3 py-2.5">
-        <ul className="space-y-1 text-sm">
+      <td className="px-4 py-3 text-sm text-slate-400 whitespace-nowrap">Marcas / linhas</td>
+      <td colSpan={2} className="px-4 py-3">
+        <ul className="space-y-1.5 text-sm">
           {added.map((l) => (
-            <li key={`+${key(l)}`} className="text-emerald-300">+ {linkLabel(l)}</li>
+            <li key={`+${key(l)}`} className="flex items-center gap-2 text-slate-200">
+              <Badge tone="success">Incluir</Badge>
+              {linkLabel(l)}
+            </li>
           ))}
           {removed.map((l) => (
-            <li key={`-${key(l)}`} className="text-red-300 line-through">− {linkLabel(l)}{l.isPrimary ? ' (era principal)' : ''}</li>
+            <li key={`-${key(l)}`} className="flex items-center gap-2 text-slate-400">
+              <Badge tone="danger">Remover</Badge>
+              <span className="line-through decoration-slate-600">{linkLabel(l)}</span>
+              {l.isPrimary && <span className="text-xs text-slate-500">(era principal)</span>}
+            </li>
           ))}
           {kept.map((l) => (
-            <li key={`=${key(l)}`} className="text-slate-500">= {linkLabel(l)}</li>
+            <li key={`=${key(l)}`} className="flex items-center gap-2 text-slate-500">
+              <Badge tone="neutral">Mantém</Badge>
+              {linkLabel(l)}
+            </li>
           ))}
         </ul>
       </td>
@@ -95,6 +114,7 @@ export default function SupplierAccessPanel({
   const [rejectNote, setRejectNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirm();
 
   const loadRequests = () =>
     supplierService.getChangeRequests(supplier.id).then((list) => {
@@ -142,278 +162,327 @@ export default function SupplierAccessPanel({
   const history = requests.filter((r) => r.status !== 'pending');
 
   return (
-    <div className="space-y-4">
-      {error && (
-        <p className="text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">{error}</p>
-      )}
+    <div className="space-y-6">
+      {error && <Alert tone="danger">{error}</Alert>}
 
       {/* Solicitações do fornecedor */}
-      <div className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 sm:p-6 lg:p-7 space-y-4">
-        <SupplierSectionIntro
-          icon={ClipboardCheck}
+      <Card>
+        <CardHeader
+          icon={<ClipboardCheck />}
           title="Alterações pedidas pelo fornecedor"
           description="Razão social, CNPJ e marcas/linhas só mudam no cadastro depois de aprovadas aqui."
+          actions={
+            pending ? (
+              <Badge tone="warning" dot>
+                Aguardando análise
+              </Badge>
+            ) : undefined
+          }
         />
-
-        {!pending ? (
-          <p className="text-sm text-slate-500">Nenhuma alteração aguardando aprovação.</p>
-        ) : (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 overflow-hidden">
-            <p className="px-4 py-3 text-xs text-amber-200 border-b border-amber-500/20">
-              Pedida em {formatDateTime(pending.createdAt)}
-            </p>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="text-left">
-                    <th className="px-3 py-2 text-[10px] font-mono uppercase text-slate-500">Campo</th>
-                    <th className="px-3 py-2 text-[10px] font-mono uppercase text-slate-500">Atual</th>
-                    <th className="px-3 py-2 text-[10px] font-mono uppercase text-slate-500">Pedido</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/80">
-                  {pending.changes.legalName !== undefined && (
-                    <DiffRow label="Razão social" current={supplier.legalName} requested={pending.changes.legalName} />
-                  )}
-                  {pending.changes.cnpj !== undefined && (
-                    <DiffRow
-                      label="CNPJ"
-                      current={formatCnpj(supplier.cnpj)}
-                      requested={formatCnpj(pending.changes.cnpj)}
-                    />
-                  )}
-                  {pending.changes.productLinks !== undefined && (
-                    <LinksDiff current={supplier.productLinks} requested={pending.changes.productLinks} />
-                  )}
-                </tbody>
-              </table>
+        <CardBody className="space-y-5">
+          {!pending ? (
+            <div className="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/40 px-4 py-3 text-sm text-slate-400">
+              <Check size={16} className="shrink-0 text-slate-500" />
+              Nenhuma alteração aguardando aprovação.
             </div>
+          ) : (
+            <div className="rounded-lg border border-amber-500/25 overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-amber-500/5 border-b border-amber-500/20">
+                <p className="text-sm font-medium text-amber-200">Solicitação pendente</p>
+                <p className="text-xs text-slate-400">Pedida em {formatDateTime(pending.createdAt)}</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[480px]">
+                  <thead className="bg-slate-900/80 border-b border-slate-800">
+                    <tr className="text-left">
+                      <th className="h-9 px-4 text-xs font-medium text-slate-400 w-40">Campo</th>
+                      <th className="h-9 px-4 text-xs font-medium text-slate-400">Atual</th>
+                      <th className="h-9 px-4 text-xs font-medium text-slate-400">Pedido</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70">
+                    {pending.changes.legalName !== undefined && (
+                      <DiffRow label="Razão social" current={supplier.legalName} requested={pending.changes.legalName} />
+                    )}
+                    {pending.changes.cnpj !== undefined && (
+                      <DiffRow
+                        label="CNPJ"
+                        current={formatCnpj(supplier.cnpj)}
+                        requested={formatCnpj(pending.changes.cnpj)}
+                      />
+                    )}
+                    {pending.changes.productLinks !== undefined && (
+                      <LinksDiff current={supplier.productLinks} requested={pending.changes.productLinks} />
+                    )}
+                  </tbody>
+                </table>
+              </div>
 
-            <div className="px-4 py-3 border-t border-amber-500/20 space-y-3">
-              {rejecting && (
-                <textarea
-                  value={rejectNote}
-                  onChange={(e) => setRejectNote(e.target.value)}
-                  maxLength={500}
-                  rows={2}
-                  placeholder="Motivo da recusa (o fornecedor vê esta mensagem)"
-                  className={inputClass}
-                />
-              )}
-              <div className="flex flex-wrap justify-end gap-2">
-                {rejecting ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setRejecting(false)}
-                      className="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-700 text-slate-300 hover:bg-slate-800"
-                    >
-                      Voltar
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async () => {
-                          await supplierService.rejectChangeRequest(supplier.id, pending.id, rejectNote.trim());
-                          setRejecting(false);
-                          setRejectNote('');
-                          await loadRequests();
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white"
-                    >
-                      <X size={14} />
-                      Confirmar recusa
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setRejecting(true)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-red-500/30 text-red-400 hover:bg-red-500/10"
-                    >
-                      <X size={14} />
-                      Recusar
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void run(async () => {
-                          await supplierService.approveChangeRequest(supplier.id, pending.id);
-                          await loadRequests();
-                          onApproved();
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white"
-                    >
-                      <Check size={14} />
-                      Aprovar e aplicar
-                    </button>
-                  </>
+              <div className="px-4 py-4 border-t border-slate-800 bg-slate-950/30 space-y-3">
+                {rejecting && (
+                  <Field label="Motivo da recusa" hint="O fornecedor vê esta mensagem na área dele.">
+                    <Textarea
+                      value={rejectNote}
+                      onChange={(e) => setRejectNote(e.target.value)}
+                      maxLength={500}
+                      rows={2}
+                      placeholder="Ex.: o CNPJ informado não corresponde à razão social."
+                    />
+                  </Field>
                 )}
+                <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                  {rejecting ? (
+                    <>
+                      <Button variant="ghost" onClick={() => setRejecting(false)}>
+                        Voltar
+                      </Button>
+                      <Button
+                        variant="danger"
+                        icon={<X />}
+                        loading={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            await supplierService.rejectChangeRequest(supplier.id, pending.id, rejectNote.trim());
+                            setRejecting(false);
+                            setRejectNote('');
+                            await loadRequests();
+                          })
+                        }
+                      >
+                        Confirmar recusa
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button variant="danger" icon={<X />} onClick={() => setRejecting(true)}>
+                        Recusar
+                      </Button>
+                      <Button
+                        variant="success"
+                        icon={<Check />}
+                        loading={busy}
+                        onClick={() =>
+                          void run(async () => {
+                            await supplierService.approveChangeRequest(supplier.id, pending.id);
+                            await loadRequests();
+                            onApproved();
+                          })
+                        }
+                      >
+                        Aprovar e aplicar
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {history.length > 0 && (
-          <ul className="space-y-1.5">
-            {history.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-baseline gap-x-2 text-xs text-slate-500">
-                <span
-                  className={cn(
-                    'font-mono uppercase text-[10px]',
-                    r.status === 'approved' ? 'text-emerald-400' : r.status === 'rejected' ? 'text-red-400' : 'text-slate-500',
-                  )}
-                >
-                  {STATUS_LABEL[r.status]}
-                </span>
-                <span>{formatDateTime(r.reviewedAt ?? r.createdAt)}</span>
-                <span className="text-slate-600">
-                  {[
-                    r.changes.legalName !== undefined && 'razão social',
-                    r.changes.cnpj !== undefined && 'CNPJ',
-                    r.changes.productLinks !== undefined && 'marcas/linhas',
-                  ]
-                    .filter(Boolean)
-                    .join(', ')}
-                </span>
-                {r.adminNote && <span className="text-slate-400">— {r.adminNote}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+          {history.length > 0 && (
+            <div>
+              <h4 className="mb-2 text-sm font-semibold text-slate-200">Histórico</h4>
+              <ul className="divide-y divide-slate-800/70 rounded-lg border border-slate-800">
+                {history.map((r) => (
+                  <li key={r.id} className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:gap-3">
+                    <Badge
+                      tone={r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'danger' : 'neutral'}
+                      dot
+                      className="w-fit"
+                    >
+                      {STATUS_LABEL[r.status]}
+                    </Badge>
+                    <span className="text-sm text-slate-300">
+                      {[
+                        r.changes.legalName !== undefined && 'Razão social',
+                        r.changes.cnpj !== undefined && 'CNPJ',
+                        r.changes.productLinks !== undefined && 'marcas/linhas',
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
+                      {r.adminNote && <span className="text-slate-500"> — {r.adminNote}</span>}
+                    </span>
+                    <span className="text-xs text-slate-500 tabular-nums sm:ml-auto whitespace-nowrap">
+                      {formatDateTime(r.reviewedAt ?? r.createdAt)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </CardBody>
+      </Card>
 
       {/* Login do fornecedor */}
-      <div className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 sm:p-6 lg:p-7 space-y-4">
-        <SupplierSectionIntro
-          icon={KeySquare}
+      <Card>
+        <CardHeader
+          icon={<KeySquare />}
           title="Acesso do fornecedor"
           description="Login para o fornecedor manter os próprios dados. Ele só vê e altera este cadastro."
-          accent="emerald"
+          actions={
+            account ? (
+              <Badge tone="success" dot>
+                Acesso criado
+              </Badge>
+            ) : account === null ? (
+              <Badge tone="neutral" dot>
+                Sem acesso
+              </Badge>
+            ) : undefined
+          }
         />
+        <CardBody className="space-y-5">
+          {credentials && (
+            <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/5 p-4 space-y-3">
+              <div className="flex items-start gap-3">
+                <Check size={16} className="mt-0.5 shrink-0 text-emerald-400" />
+                <div>
+                  <p className="text-sm font-medium text-white">Envie estes dados ao fornecedor</p>
+                  <p className="text-sm text-emerald-200/80">A senha provisória não aparece de novo.</p>
+                </div>
+              </div>
+              <pre className="whitespace-pre-wrap break-all text-xs text-slate-200 bg-slate-950/70 border border-slate-800 rounded-lg p-3 font-mono leading-relaxed">
+                {credentialsText}
+              </pre>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={copied ? <Check /> : <Copy />}
+                onClick={() => void copyCredentials()}
+              >
+                {copied ? 'Copiado' : 'Copiar dados de acesso'}
+              </Button>
+            </div>
+          )}
 
-        {credentials && (
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-3">
-            <p className="text-sm font-semibold text-emerald-200">
-              Envie estes dados ao fornecedor. A senha não aparece de novo.
-            </p>
-            <pre className="whitespace-pre-wrap break-all text-xs text-emerald-100/90 bg-slate-950/60 rounded-lg p-3 font-mono">
-              {credentialsText}
-            </pre>
-            <button
-              type="button"
-              onClick={() => void copyCredentials()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white"
-            >
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-              {copied ? 'Copiado' : 'Copiar'}
-            </button>
-          </div>
-        )}
-
-        {account === undefined ? (
-          <div className="h-20 rounded-xl bg-slate-950/50 animate-pulse" />
-        ) : account === null ? (
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-end">
-            <label className="space-y-1.5">
-              <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500">E-mail de login</span>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
-            </label>
-            <label className="space-y-1.5">
-              <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500">Senha provisória</span>
-              <div className="flex gap-2">
-                <input value={password} onChange={(e) => setPassword(e.target.value)} className={cn(inputClass, 'font-mono')} />
-                <button
-                  type="button"
-                  title="Gerar outra senha"
-                  onClick={() => setPassword(generatePassword())}
-                  className="shrink-0 px-3 rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-800"
-                >
-                  <KeyRound size={16} />
-                </button>
-              </div>
-            </label>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const result = await supplierService.createSupplierAccount(supplier.id, {
-                    email: email.trim(),
-                    password,
-                  });
-                  setAccount(result.account);
-                  setCredentials({ email: result.account.email, password });
-                  setPassword(generatePassword());
-                })
-              }
-              className="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-semibold"
-            >
-              <UserPlus size={16} />
-              Criar acesso
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col lg:flex-row lg:items-center gap-4">
-            <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 text-sm">
-              <div>
-                <dt className="text-[10px] font-mono uppercase text-slate-500">E-mail de login</dt>
-                <dd className="text-white break-all">{account.email}</dd>
-              </div>
-              <div>
-                <dt className="text-[10px] font-mono uppercase text-slate-500">Criado em</dt>
-                <dd className="text-slate-300">{formatDateTime(account.createdAt)}</dd>
-              </div>
-              <div>
-                <dt className="text-[10px] font-mono uppercase text-slate-500">Último acesso</dt>
-                <dd className="text-slate-300">{account.lastLoginAt ? formatDateTime(account.lastLoginAt) : 'nunca entrou'}</dd>
-              </div>
-            </dl>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={busy}
+          {account === undefined ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Skeleton className="h-14" />
+              <Skeleton className="h-14" />
+              <Skeleton className="h-14" />
+            </div>
+          ) : account === null ? (
+            <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-4 items-end">
+              <Field label="E-mail de login" htmlFor="supplier-access-email">
+                <Input
+                  id="supplier-access-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="contato@fornecedor.com"
+                />
+              </Field>
+              <Field label="Senha provisória" htmlFor="supplier-access-password">
+                <div className="flex gap-2">
+                  <Input
+                    id="supplier-access-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="font-mono"
+                  />
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    title="Gerar outra senha"
+                    aria-label="Gerar outra senha"
+                    onClick={() => setPassword(generatePassword())}
+                  >
+                    <KeyRound />
+                  </Button>
+                </div>
+              </Field>
+              <Button
+                variant="primary"
+                icon={<UserPlus />}
+                loading={busy}
                 onClick={() =>
                   void run(async () => {
-                    const next = generatePassword();
-                    await supplierService.resetSupplierPassword(supplier.id, next);
-                    setCredentials({ email: account.email, password: next });
+                    const result = await supplierService.createSupplierAccount(supplier.id, {
+                      email: email.trim(),
+                      password,
+                    });
+                    setAccount(result.account);
+                    setCredentials({ email: result.account.email, password });
+                    setPassword(generatePassword());
                   })
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-slate-700 text-slate-300 hover:bg-slate-800 disabled:opacity-50"
               >
-                <KeyRound size={14} />
-                Gerar nova senha
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  if (!window.confirm(`Remover o acesso de ${account.email}? O cadastro do fornecedor continua.`)) return;
-                  void run(async () => {
-                    await supplierService.removeSupplierAccount(supplier.id);
-                    setAccount(null);
-                    setCredentials(null);
-                  });
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-red-500/30 text-red-400 hover:bg-red-500/10 disabled:opacity-50"
-              >
-                <Trash2 size={14} />
-                Remover acesso
-              </button>
+                Criar acesso
+              </Button>
             </div>
-          </div>
-        )}
-        <p className="text-[11px] text-slate-500">
-          O fornecedor entra em <span className="font-mono text-slate-400">{loginUrl}</span>, o mesmo “Entrar” das
-          oficinas, e cai direto na área dele.
-        </p>
-      </div>
+          ) : (
+            <div className="flex flex-col lg:flex-row lg:items-center gap-4">
+              <dl className="grid grid-cols-1 sm:grid-cols-3 gap-4 flex-1 text-sm">
+                <div className="min-w-0">
+                  <dt className="text-slate-400">E-mail de login</dt>
+                  <dd className="mt-0.5 text-white break-all">{account.email}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-400">Criado em</dt>
+                  <dd className="mt-0.5 text-slate-200 tabular-nums">{formatDateTime(account.createdAt)}</dd>
+                </div>
+                <div>
+                  <dt className="text-slate-400">Último acesso</dt>
+                  <dd className="mt-0.5 text-slate-200 tabular-nums">
+                    {account.lastLoginAt ? formatDateTime(account.lastLoginAt) : 'Nunca entrou'}
+                  </dd>
+                </div>
+              </dl>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<KeyRound />}
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const next = generatePassword();
+                      await supplierService.resetSupplierPassword(supplier.id, next);
+                      setCredentials({ email: account.email, password: next });
+                    })
+                  }
+                >
+                  Gerar nova senha
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  icon={<Trash2 />}
+                  disabled={busy}
+                  onClick={async () => {
+                    const confirmed = await confirm({
+                      title: 'Remover acesso do fornecedor?',
+                      description: (
+                        <>
+                          O login <strong className="text-slate-200 break-all">{account.email}</strong> deixa de
+                          funcionar. O cadastro do fornecedor continua.
+                        </>
+                      ),
+                      confirmLabel: 'Remover acesso',
+                      tone: 'danger',
+                    });
+                    if (!confirmed) return;
+                    void run(async () => {
+                      await supplierService.removeSupplierAccount(supplier.id);
+                      setAccount(null);
+                      setCredentials(null);
+                    });
+                  }}
+                >
+                  Remover acesso
+                </Button>
+              </div>
+            </div>
+          )}
+        </CardBody>
+        <CardFooter className="justify-start">
+          <p className="text-xs text-slate-500 leading-relaxed">
+            O fornecedor entra em <span className="font-mono text-slate-400 break-all">{loginUrl}</span>, o mesmo
+            “Entrar” das oficinas, e cai direto na área dele.
+          </p>
+        </CardFooter>
+      </Card>
+
+      {dialog}
     </div>
   );
 }

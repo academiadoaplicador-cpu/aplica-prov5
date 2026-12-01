@@ -6,6 +6,8 @@ import { cn } from '../../lib/utils';
 import { getPartInfo } from '../../utils/vehiclePartsUtils';
 import type { VehicleImportResult } from '../../utils/vehicleImport';
 import ImportPreviewModalLayout from './ImportPreviewModalLayout';
+import { PreviewTh } from './ApplianceImportPreviewModal';
+import Badge from '../ui/Badge';
 
 interface VehicleImportPreviewModalProps {
   open: boolean;
@@ -63,7 +65,7 @@ export default function VehicleImportPreviewModal({
       open={open}
       fileName={fileName}
       titleId="vehicle-import-preview-title"
-      description="Revise os veículos e medidas antes de confirmar. Somente peças do catálogo automotivo são importadas."
+      description="Somente peças do catálogo automotivo são importadas."
       stats={[
         { label: 'Veículos', value: String(preview.vehicles.length) },
         { label: 'Peças', value: String(totalParts) },
@@ -81,7 +83,7 @@ export default function VehicleImportPreviewModal({
       onConfirm={onConfirm}
       onClose={onClose}
     >
-      <div className="divide-y divide-slate-800">
+      <ul className="rounded-xl border border-slate-800 divide-y divide-slate-800/70 overflow-hidden">
         {preview.vehicles.map((vehicle) => {
           const rowKey = vehicleKey(vehicle.make, vehicle.model, vehicle.year);
           const isExpanded = expandedId === rowKey;
@@ -89,11 +91,12 @@ export default function VehicleImportPreviewModal({
           const partEntries = Object.entries(vehicle.partMeasurements || {});
 
           return (
-            <div key={rowKey}>
+            <li key={rowKey}>
               <button
                 type="button"
+                aria-expanded={isExpanded}
                 onClick={() => setExpandedId(isExpanded ? null : rowKey)}
-                className="w-full px-5 py-3 flex items-center gap-3 hover:bg-slate-800/40 transition-colors text-left"
+                className="w-full px-4 py-3 flex items-center gap-3 hover:bg-slate-800/30 transition-colors text-left"
               >
                 <ChevronDown
                   size={16}
@@ -102,27 +105,16 @@ export default function VehicleImportPreviewModal({
                     isExpanded && 'rotate-180',
                   )}
                 />
-                <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-1 sm:gap-4">
-                  <div>
-                    <p className="text-sm font-medium text-white truncate">
-                      {vehicle.make} {vehicle.model}{' '}
-                      <span className="text-slate-500 font-mono">{vehicle.year}</span>
-                    </p>
-                    <p className="text-[10px] text-slate-500">
-                      {partEntries.length} peça(s)
-                    </p>
-                  </div>
-                  <span
-                    className={cn(
-                      'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full h-fit',
-                      isUpdate
-                        ? 'bg-indigo-500/10 text-indigo-300'
-                        : 'bg-emerald-500/10 text-emerald-300',
-                    )}
-                  >
-                    {isUpdate ? 'Atualizar' : 'Novo'}
-                  </span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-white truncate">
+                    {vehicle.make} {vehicle.model}{' '}
+                    <span className="font-normal text-slate-400 tabular-nums">{vehicle.year}</span>
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {partEntries.length} {partEntries.length === 1 ? 'peça' : 'peças'}
+                  </p>
                 </div>
+                <Badge tone={isUpdate ? 'brand' : 'success'}>{isUpdate ? 'Atualizar' : 'Novo'}</Badge>
               </button>
 
               <AnimatePresence initial={false}>
@@ -133,26 +125,26 @@ export default function VehicleImportPreviewModal({
                     exit={{ height: 0, opacity: 0 }}
                     className="overflow-hidden"
                   >
-                    <div className="px-5 pb-4">
-                      <div className="rounded-xl border border-slate-800 overflow-hidden">
-                        <table className="w-full text-left text-xs">
-                          <thead className="bg-slate-950/80 text-[10px] uppercase tracking-wider text-slate-500">
+                    <div className="px-4 pb-4 sm:pl-11">
+                      <div className="rounded-lg border border-slate-800 overflow-hidden">
+                        <table className="w-full text-left text-sm">
+                          <thead className="bg-slate-900 border-b border-slate-800">
                             <tr>
-                              <th className="px-3 py-2 font-mono">Peça</th>
-                              <th className="px-3 py-2 font-mono text-right">Largura (m)</th>
-                              <th className="px-3 py-2 font-mono text-right">Altura (m)</th>
+                              <PreviewTh>Peça</PreviewTh>
+                              <PreviewTh className="text-right">Largura (m)</PreviewTh>
+                              <PreviewTh className="text-right">Comprimento (m)</PreviewTh>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-800/80">
+                          <tbody className="divide-y divide-slate-800/70">
                             {partEntries.map(([partId, measure]) => (
-                              <tr key={partId} className="bg-slate-950/30">
+                              <tr key={partId}>
                                 <td className="px-3 py-2 text-slate-300">
                                   {getPartInfo(partId, vehicle).name}
                                 </td>
-                                <td className="px-3 py-2 text-right font-mono text-indigo-300 tabular-nums">
+                                <td className="px-3 py-2 text-right text-slate-200 tabular-nums">
                                   {measure.width.toFixed(2)}
                                 </td>
-                                <td className="px-3 py-2 text-right font-mono text-indigo-300 tabular-nums">
+                                <td className="px-3 py-2 text-right text-slate-200 tabular-nums">
                                   {measure.length.toFixed(2)}
                                 </td>
                               </tr>
@@ -164,10 +156,10 @@ export default function VehicleImportPreviewModal({
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </ImportPreviewModalLayout>
   );
 }

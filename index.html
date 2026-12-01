@@ -8,7 +8,17 @@
     <link rel="llms" href="/llms.txt" />
     <link rel="alternate" type="text/markdown" href="/llms.txt" title="Aplica PRO — llms.txt" />
     <link rel="alternate" type="text/markdown" href="/llms-full.txt" title="Aplica PRO — llms-full.txt" />
+    <meta name="theme-color" content="#020617" />
     <title>Aplica PRO</title>
+    <script>
+      // Aplica o tema salvo antes do React carregar (evita piscar no tema errado).
+      try {
+        if (localStorage.getItem('aplica:tema') === 'light') {
+          document.documentElement.dataset.theme = 'light';
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f3f5f9');
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

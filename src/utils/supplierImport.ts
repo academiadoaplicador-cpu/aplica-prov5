@@ -99,7 +99,9 @@ export function parseSuppliersSpreadsheet(buffer: ArrayBuffer): SupplierImportPr
     const city = sanitizeCellText(getCell(row, 'Cidade', 'city'));
     const state = sanitizeCellText(getCell(row, 'UF', 'Estado', 'state')).toUpperCase();
     const whatsappRaw = sanitizeCellText(getCell(row, 'WhatsApp', 'whatsapp', 'telefone', 'celular'));
-    const whatsapp = digitsOnly(whatsappRaw);
+    // Com "+" o número é internacional e guarda o DDI, como no cadastro manual.
+    const whatsappDigits = digitsOnly(whatsappRaw);
+    const whatsapp = whatsappRaw.trim().startsWith('+') && whatsappDigits ? `+${whatsappDigits}` : whatsappDigits;
 
     if (!legalName && !cnpj && !whatsapp) return;
 
@@ -123,7 +125,7 @@ export function parseSuppliersSpreadsheet(buffer: ArrayBuffer): SupplierImportPr
       skipped++;
       return;
     }
-    if (!whatsapp || whatsapp.length < 10) {
+    if (!whatsapp || (whatsapp.startsWith('+') ? whatsappDigits.length < 7 : whatsappDigits.length < 10)) {
       errors.push(`Linha ${rowNum}: WhatsApp inválido`);
       skipped++;
       return;

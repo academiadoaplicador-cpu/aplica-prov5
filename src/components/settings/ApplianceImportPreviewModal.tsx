@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { cn } from '../../lib/utils';
+import Badge from '../ui/Badge';
 import { Appliance } from '../../types';
 import ImportPreviewModalLayout from './ImportPreviewModalLayout';
 import type { ApplianceImportResult } from '../../utils/applianceImport';
@@ -49,7 +50,6 @@ export default function ApplianceImportPreviewModal({
       open={open}
       fileName={fileName}
       titleId="appliance-import-preview-title"
-      description="Revise os eletrodomésticos e dimensões antes de confirmar a importação."
       stats={[
         { label: 'Eletros', value: String(preview.appliances.length) },
         { label: 'Ignorados', value: String(preview.skipped) },
@@ -66,48 +66,39 @@ export default function ApplianceImportPreviewModal({
       onConfirm={onConfirm}
       onClose={onClose}
     >
-      <div className="rounded-xl border border-slate-800 overflow-hidden mx-5 my-4">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-950/80 text-[10px] uppercase tracking-wider text-slate-500 sticky top-0">
+      <div className="rounded-xl border border-slate-800 overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="sticky top-0 z-[1] bg-slate-900 shadow-[inset_0_-1px_0_var(--color-slate-800)]">
             <tr>
-              <th className="px-3 py-2 font-mono">Marca</th>
-              <th className="px-3 py-2 font-mono">Tipo</th>
-              <th className="px-3 py-2 font-mono">Modelo</th>
-              <th className="px-3 py-2 font-mono text-right">L (m)</th>
-              <th className="px-3 py-2 font-mono text-right">A (m)</th>
-              <th className="px-3 py-2 font-mono text-right">P (m)</th>
-              <th className="px-3 py-2 font-mono text-center">Status</th>
+              <PreviewTh>Marca</PreviewTh>
+              <PreviewTh>Tipo</PreviewTh>
+              <PreviewTh>Modelo</PreviewTh>
+              <PreviewTh className="text-right">Largura (m)</PreviewTh>
+              <PreviewTh className="text-right">Altura (m)</PreviewTh>
+              <PreviewTh className="text-right">Profund. (m)</PreviewTh>
+              <PreviewTh className="text-right">Status</PreviewTh>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/80">
+          <tbody className="divide-y divide-slate-800/70">
             {preview.appliances.map((item) => {
               const key = applianceKey(item.make, item.type, item.model);
               const isUpdate = existingKeys.has(key);
               return (
-                <tr key={key} className="bg-slate-950/30">
+                <tr key={key} className="hover:bg-slate-800/30">
                   <td className="px-3 py-2 text-slate-300">{item.make}</td>
                   <td className="px-3 py-2 text-slate-400">{item.type}</td>
                   <td className="px-3 py-2 text-white">{item.model}</td>
-                  <td className="px-3 py-2 text-right font-mono text-indigo-300 tabular-nums">
+                  <td className="px-3 py-2 text-right text-slate-300 tabular-nums">
                     {item.width.toFixed(2)}
                   </td>
-                  <td className="px-3 py-2 text-right font-mono text-indigo-300 tabular-nums">
+                  <td className="px-3 py-2 text-right text-slate-300 tabular-nums">
                     {item.height.toFixed(2)}
                   </td>
-                  <td className="px-3 py-2 text-right font-mono text-indigo-300 tabular-nums">
+                  <td className="px-3 py-2 text-right text-slate-300 tabular-nums">
                     {item.depth.toFixed(2)}
                   </td>
-                  <td className="px-3 py-2 text-center">
-                    <span
-                      className={cn(
-                        'text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full',
-                        isUpdate
-                          ? 'bg-indigo-500/10 text-indigo-300'
-                          : 'bg-emerald-500/10 text-emerald-300',
-                      )}
-                    >
-                      {isUpdate ? 'Atualizar' : 'Novo'}
-                    </span>
+                  <td className="px-3 py-2 text-right">
+                    <Badge tone={isUpdate ? 'brand' : 'success'}>{isUpdate ? 'Atualizar' : 'Novo'}</Badge>
                   </td>
                 </tr>
               );
@@ -116,5 +107,14 @@ export default function ApplianceImportPreviewModal({
         </table>
       </div>
     </ImportPreviewModalLayout>
+  );
+}
+
+/** Cabeçalho das tabelas de pré-visualização (caixa normal, 12px). */
+export function PreviewTh({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <th scope="col" className={cn('h-9 px-3 text-xs font-medium text-slate-400 whitespace-nowrap', className)}>
+      {children}
+    </th>
   );
 }

@@ -1,6 +1,7 @@
-import { ChevronLeft, ChevronRight, Check } from 'lucide-react';
-import { formatCurrency, cn } from '../lib/utils';
-import { getBudgetAccentStyles, type BudgetAccent } from './budget-mobile/budgetMobileStyles';
+import { ArrowDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { formatCurrency } from '../lib/utils';
+import Button from './ui/Button';
+import type { BudgetAccent } from './budget-mobile/budgetMobileStyles';
 
 interface BudgetWizardNavBarProps {
   activeStep: number;
@@ -12,9 +13,14 @@ interface BudgetWizardNavBarProps {
   canGoNext: boolean;
   onBack: () => void;
   onNext: () => void;
+  /** Mantido por compatibilidade (o destaque é sempre a cor da marca). */
   accent?: BudgetAccent;
 }
 
+/**
+ * Barra fixa das calculadoras no mobile (acima da navegação inferior):
+ * voltar, total do orçamento sempre à vista e avançar.
+ */
 export default function BudgetWizardNavBar({
   activeStep,
   totalSteps,
@@ -25,81 +31,65 @@ export default function BudgetWizardNavBar({
   canGoNext,
   onBack,
   onNext,
-  accent = 'indigo',
 }: BudgetWizardNavBarProps) {
   const isLastStep = activeStep === totalSteps - 1;
-  const styles = getBudgetAccentStyles(accent);
 
   return (
-    <div
-      className="border-t border-slate-800/90 bg-slate-950/98 backdrop-blur-md px-3 py-2.5"
-      aria-live="polite"
-    >
-      <div className="flex items-stretch gap-2">
-        <button
-          type="button"
+    <div className="border-t border-slate-800/70 px-3 py-2.5" aria-live="polite">
+      <div className="flex items-center gap-2">
+        <Button
+          variant="secondary"
+          size="icon"
           onClick={onBack}
           disabled={!canGoBack}
-          className="shrink-0 flex items-center justify-center w-11 h-11 rounded-xl bg-slate-900/80 border border-slate-800 text-slate-300 disabled:opacity-25 disabled:cursor-not-allowed active:scale-95 transition-all"
           aria-label="Etapa anterior"
+          className="size-11 shrink-0"
         >
-          <ChevronLeft size={22} />
-        </button>
+          <ChevronLeft />
+        </Button>
 
-        <div className="flex-1 min-w-0 flex flex-col justify-center items-center px-1 py-0.5 rounded-xl bg-slate-900/40 border border-slate-800/60">
+        <div className="flex-1 min-w-0 px-1 text-center">
           {showTotal ? (
             <>
-              <p className="text-[9px] font-mono uppercase tracking-wider text-slate-500 truncate w-full text-center">
-                {stepLabel}
-              </p>
-              <p className="text-xl font-black text-white tracking-tight tabular-nums">
+              <p className="text-xs text-slate-400 truncate">Total · {stepLabel}</p>
+              <p className="text-lg font-semibold leading-tight text-white tabular-nums truncate">
                 {formatCurrency(total)}
               </p>
             </>
           ) : (
             <>
-              <p className="text-[9px] font-mono uppercase tracking-wider text-slate-500">
+              <p className="text-xs text-slate-400 tabular-nums">
                 Etapa {activeStep + 1} de {totalSteps}
               </p>
-              <p className="text-sm font-semibold text-white truncate w-full text-center">{stepLabel}</p>
+              <p className="text-sm font-medium leading-tight text-white truncate">{stepLabel}</p>
             </>
           )}
         </div>
 
         {!isLastStep ? (
-          <button
-            type="button"
+          <Button
+            variant="primary"
             onClick={onNext}
             disabled={!canGoNext}
-            className={cn(
-              'shrink-0 flex items-center justify-center gap-1 min-w-[5.5rem] h-11 px-3 rounded-xl text-sm font-bold text-white',
-              'active:scale-[0.98] transition-all disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100',
-              accent === 'emerald'
-                ? 'bg-emerald-600 shadow-lg shadow-emerald-950/40 disabled:bg-slate-800 disabled:shadow-none'
-                : 'bg-indigo-600 shadow-lg shadow-indigo-950/40 disabled:bg-slate-800 disabled:shadow-none',
-            )}
+            iconRight={<ChevronRight />}
+            className="h-11 shrink-0 pr-3"
           >
             Próximo
-            <ChevronRight size={18} className="shrink-0" />
-          </button>
+          </Button>
         ) : (
-          <div
-            className={cn(
-              'shrink-0 flex items-center justify-center w-11 h-11 rounded-xl border',
-              styles.badge,
-            )}
-            aria-hidden
+          <Button
+            variant="secondary"
+            onClick={() =>
+              document.getElementById('budget-summary')?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+            }
+            iconRight={<ArrowDown />}
+            className="h-11 shrink-0 pr-3"
           >
-            <Check size={18} strokeWidth={2.5} />
-          </div>
+            Finalizar
+          </Button>
         )}
       </div>
 
-      {!isLastStep && !canGoNext && (
-        <p className="text-[10px] text-slate-500 text-center mt-2 leading-snug">
-          Preencha os campos desta etapa para continuar
-        </p>
-      )}
     </div>
   );
 }

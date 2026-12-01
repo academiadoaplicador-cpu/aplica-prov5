@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import BudgetNotice from '../budget-mobile/BudgetNotice';
 import { useBudgetNotice } from '../../hooks/useBudgetNotice';
-import { Trash2, Pencil, CheckCircle2, AlertCircle, Ruler, Plus } from 'lucide-react';
+import { Trash2, Ruler, Plus, AlertTriangle } from 'lucide-react';
 import { Vehicle } from '../../types';
 import {
   findVehiclePartWithSameName,
@@ -11,9 +11,17 @@ import {
   resolveCustomPartId,
 } from '../../utils/vehiclePartsUtils';
 import { cn } from '../../lib/utils';
-import DataTable, { type DataTableColumn } from './DataTable';
+import Badge from '../ui/Badge';
+import Button from '../ui/Button';
+import { Field, Input, Select, inputClass } from '../ui/Field';
+import DataTable, { RowActions, type DataTableColumn, type DataTableFilterProps } from './DataTable';
 
-interface VehicleCatalogTableProps {
+/** Busca da lista de veículos (termo já em minúsculas). A página usa para as contagens dos filtros. */
+export function vehicleMatchesSearch(v: Vehicle, q: string): boolean {
+  return `${v.make} ${v.model} ${v.year} ${v.size}`.toLowerCase().includes(q);
+}
+
+interface VehicleCatalogTableProps extends DataTableFilterProps {
   vehicles: Vehicle[];
   /** Veículo recém-salvo, destacado na lista. */
   highlightId: string | null;
@@ -28,6 +36,7 @@ export default function VehicleCatalogTable({
   onEdit,
   onRemove,
   isVehicleComplete,
+  ...filterProps
 }: VehicleCatalogTableProps) {
   const columns: DataTableColumn<Vehicle>[] = [
     {
@@ -35,77 +44,75 @@ export default function VehicleCatalogTable({
       header: 'Fabricante',
       sortable: true,
       sortValue: (v) => v.make,
+      mobile: 'title',
       cell: (v) => <span className="font-medium text-white">{v.make || '—'}</span>,
+      mobileCell: (v) => (
+        <span className="font-medium text-white">
+          {v.make || '—'} <span className="font-normal text-slate-300">{v.model}</span>
+        </span>
+      ),
     },
     {
       id: 'model',
       header: 'Modelo',
       sortable: true,
       sortValue: (v) => v.model,
-      cell: (v) => <span className="text-slate-300">{v.model}</span>,
+      mobile: 'hidden',
+      cell: (v) => <span className="text-slate-200">{v.model}</span>,
     },
     {
       id: 'year',
       header: 'Ano',
       sortable: true,
       sortValue: (v) => v.year,
-      align: 'center',
-      className: 'w-20',
-      cell: (v) => <span className="font-mono text-slate-400 tabular-nums">{v.year}</span>,
+      className: 'w-24',
+      mobile: 'subtitle',
+      cell: (v) => <span className="text-slate-300 tabular-nums">{v.year}</span>,
     },
     {
       id: 'size',
       header: 'Porte',
       sortable: true,
       sortValue: (v) => v.size,
-      className: 'hidden sm:table-cell',
+      className: 'hidden lg:table-cell',
+      mobile: 'subtitle',
       cell: (v) => (
-        <span className="text-[10px] text-slate-400 max-w-[160px] truncate block" title={v.size}>
+        <span className="text-slate-400 max-w-[240px] truncate block" title={v.size}>
           {v.size.replace(' (', '\n(').split('\n')[0]}
         </span>
       ),
+      mobileCell: (v) => <span>{v.size.replace(' (', '\n(').split('\n')[0]}</span>,
     },
     {
       id: 'status',
       header: 'Medidas',
       sortable: true,
       sortValue: (v) => (isVehicleComplete(v) ? 1 : 0),
-      align: 'center',
+      className: 'w-36',
+      mobile: 'badge',
       cell: (v) =>
         isVehicleComplete(v) ? (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400">
-            <CheckCircle2 size={12} /> Completo
-          </span>
+          <Badge tone="success" dot>
+            Completas
+          </Badge>
         ) : (
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400">
-            <AlertCircle size={12} /> Parcial
-          </span>
+          <Badge tone="warning" dot>
+            Incompletas
+          </Badge>
         ),
     },
     {
       id: 'actions',
       header: '',
       align: 'right',
-      className: 'w-24',
+      className: 'w-20',
+      mobile: 'actions',
       cell: (v) => (
-        <div className="flex items-center justify-end gap-1">
-          <button
-            type="button"
-            onClick={() => onEdit(v.id)}
-            className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-indigo-400 hover:bg-indigo-500/10"
-            title="Editar"
-          >
-            <Pencil size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onRemove(v.id)}
-            className="p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-500/10"
-            title="Excluir"
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
+        <RowActions
+          label={`${v.make} ${v.model} ${v.year}`.trim()}
+          onEdit={() => onEdit(v.id)}
+          onRemove={() => onRemove(v.id)}
+        />
       ),
     },
   ];
@@ -118,12 +125,11 @@ export default function VehicleCatalogTable({
       onSelectRow={(id) => id && onEdit(id)}
       highlightId={highlightId}
       defaultSort={{ columnId: 'make', direction: 'asc' }}
-      searchPlaceholder="Buscar fabricante, modelo, ano..."
-      filterRow={(v, q) =>
-        `${v.make} ${v.model} ${v.year} ${v.size}`.toLowerCase().includes(q)
-      }
+      searchPlaceholder="Buscar veículo ou ano…"
+      filterRow={vehicleMatchesSearch}
       emptyMessage="Nenhum veículo na lista."
       itemLabel="veículos"
+      {...filterProps}
     />
   );
 }
@@ -224,48 +230,70 @@ export function VehiclePartsEditor({
     onUpdate(vehicle.id, { partMeasurements: rest });
   };
 
+  const missingCount = configuredParts.filter((part) => !hasPartMeasurement(vehicle, part.id)).length;
+
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-950/80 p-4 space-y-3 relative">
+    <section className="space-y-4 relative">
       <BudgetNotice notice={notice} onDismiss={clearNotice} accent="indigo" className="sm:max-w-sm" />
-      <div className="space-y-3">
-        <h5 className="text-[10px] font-bold text-indigo-400 uppercase tracking-widest flex items-center gap-2">
-          <Ruler size={12} /> Medidas por peça (m)
-        </h5>
-        {availableParts.length > 0 && (
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <label className="text-[9px] font-mono uppercase text-slate-500 sm:shrink-0">
-              Peça padrão
-            </label>
-            <select
-              value={partToAdd}
-              onChange={(e) => setPartToAdd(e.target.value)}
-              className="flex-1 h-9 bg-slate-950 border border-slate-800 rounded-lg px-2.5 text-xs text-white"
-            >
-              <option value="">Selecione capô, parachoque…</option>
-              {availableParts.map((part) => (
-                <option key={part.id} value={part.id}>
-                  {part.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              disabled={!partToAdd}
-              onClick={handleAddStandardPart}
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-indigo-600/20 border border-indigo-500/40 text-indigo-300 hover:bg-indigo-600/30 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Plus size={12} /> Adicionar
-            </button>
+
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          <span className="mt-0.5 grid place-items-center size-8 shrink-0 rounded-lg bg-slate-800/80 text-slate-300">
+            <Ruler size={16} />
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-[15px] font-semibold text-white leading-6">Medidas por peça</h3>
+            <p className="text-sm text-slate-400">Largura e comprimento em metros.</p>
           </div>
+        </div>
+        {configuredParts.length > 0 && (
+          <Badge tone={missingCount > 0 ? 'warning' : 'success'} dot className="mt-1">
+            {missingCount > 0 ? `${missingCount} sem medida` : `${configuredParts.length} peças`}
+          </Badge>
         )}
-        <div className="flex flex-col gap-1.5">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-            <label className="text-[9px] font-mono uppercase text-slate-500 sm:shrink-0">
-              Nova peça
-            </label>
-            <input
+      </div>
+
+      <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4 space-y-4">
+        {availableParts.length > 0 && (
+          <Field label="Peça padrão" htmlFor="vehicle-standard-part">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="flex-1 min-w-0">
+                <Select
+                  id="vehicle-standard-part"
+                  value={partToAdd}
+                  onChange={(e) => setPartToAdd(e.target.value)}
+                >
+                  <option value="">Selecione capô, para-choque…</option>
+                  {availableParts.map((part) => (
+                    <option key={part.id} value={part.id}>
+                      {part.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <Button
+                variant="secondary"
+                icon={<Plus />}
+                disabled={!partToAdd}
+                onClick={handleAddStandardPart}
+                className="shrink-0"
+              >
+                Adicionar
+              </Button>
+            </div>
+          </Field>
+        )}
+        <Field
+          label="Peça personalizada"
+          htmlFor="vehicle-custom-part"
+          error={customPartError ?? undefined}
+        >
+          <div className="flex flex-col sm:flex-row gap-2">
+            <Input
+              id="vehicle-custom-part"
               type="text"
               value={customPartName}
+              aria-invalid={customPartError ? true : undefined}
               onChange={(e) => {
                 setCustomPartName(e.target.value);
                 if (customPartError) setCustomPartError(null);
@@ -276,85 +304,76 @@ export function VehiclePartsEditor({
                   handleAddCustomPart();
                 }
               }}
-              placeholder="Digite o nome da peça"
-              className={cn(
-                'flex-1 h-9 bg-slate-950 border rounded-lg px-2.5 text-xs text-white placeholder:text-slate-600',
-                customPartError ? 'border-amber-500/50' : 'border-slate-800',
-              )}
+              placeholder="Nome da peça (ex.: Spoiler traseiro)"
+              className="flex-1"
             />
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              icon={<Plus />}
               disabled={!customPartName.trim()}
               onClick={handleAddCustomPart}
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg text-[10px] font-bold uppercase tracking-wider bg-slate-800/80 border border-slate-700 text-slate-300 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="shrink-0"
             >
-              <Plus size={12} /> Adicionar
-            </button>
+              Adicionar
+            </Button>
           </div>
-          {customPartError && (
-            <p className="text-[10px] text-amber-400 pl-0 sm:pl-[4.5rem]">{customPartError}</p>
-          )}
-        </div>
+        </Field>
       </div>
 
       {configuredParts.length === 0 ? (
-        <p className="text-xs text-slate-500 italic py-2">
+        <p className="rounded-xl border border-dashed border-slate-800 px-4 py-6 text-center text-sm text-slate-500">
           Nenhuma peça cadastrada. Escolha uma peça padrão ou digite um nome personalizado acima.
         </p>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {configuredParts.map((part) => {
             const m = vehicle.partMeasurements[part.id] || { width: 1.52, length: 0 };
             const measured = hasPartMeasurement(vehicle, part.id);
             return (
-              <div
+              <li
                 key={part.id}
                 className={cn(
-                  'p-3 rounded-lg border bg-slate-900/50 space-y-2',
+                  'rounded-xl border bg-slate-900/60 p-3 space-y-3',
                   measured ? 'border-slate-800' : 'border-amber-500/30',
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
                   {part.isCustom ? (
-                    <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex-1 min-w-0">
                       <input
                         type="text"
                         value={m.name ?? part.name}
                         onChange={(e) => handleUpdateCustomPartName(part.id, e.target.value)}
-                        className={cn(
-                          'w-full text-[9px] font-bold text-slate-300 uppercase bg-slate-950 border rounded px-1.5 py-1',
-                          renameErrors[part.id] ? 'border-amber-500/50' : 'border-slate-800',
-                        )}
+                        aria-label="Nome da peça"
+                        aria-invalid={renameErrors[part.id] ? true : undefined}
+                        className={cn(inputClass, 'h-8 px-2 text-sm font-medium')}
                         placeholder="Nome da peça"
                       />
                       {renameErrors[part.id] && (
-                        <span className="text-[8px] text-amber-400 block leading-tight">
+                        <span className="mt-1 text-xs text-red-400 block leading-tight">
                           {renameErrors[part.id]}
                         </span>
                       )}
                     </div>
                   ) : (
-                    <span className="text-[9px] font-bold text-slate-500 uppercase block leading-tight">
+                    <span className="min-w-0 pt-1 text-sm font-medium text-slate-100 leading-tight">
                       {part.name}
                     </span>
                   )}
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
                     onClick={() => handleRemovePart(part.id)}
-                    className="p-1 rounded text-slate-600 hover:text-red-400 hover:bg-red-500/10 shrink-0"
                     title="Remover peça"
+                    aria-label={`Remover ${part.name}`}
+                    className="shrink-0 -mr-1 -mt-0.5 hover:text-red-400 hover:bg-red-500/10"
                   >
-                    <Trash2 size={12} />
-                  </button>
+                    <Trash2 />
+                  </Button>
                 </div>
-                {!measured && (
-                  <span className="text-[8px] font-mono uppercase text-amber-400/90 block">
-                    Preencha largura e comprimento
-                  </span>
-                )}
                 <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[8px] text-slate-600">Larg.</label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs text-slate-400">Largura</span>
                     <PartMeasurementInput
                       value={m.width}
                       onChange={(width) => {
@@ -366,9 +385,9 @@ export function VehiclePartsEditor({
                         });
                       }}
                     />
-                  </div>
-                  <div>
-                    <label className="text-[8px] text-slate-600">Comp.</label>
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs text-slate-400">Comprimento</span>
                     <PartMeasurementInput
                       value={m.length}
                       onChange={(length) => {
@@ -380,14 +399,20 @@ export function VehiclePartsEditor({
                         });
                       }}
                     />
-                  </div>
+                  </label>
                 </div>
-              </div>
+                {!measured && (
+                  <p className="flex items-center gap-1.5 text-xs text-amber-300">
+                    <AlertTriangle size={12} className="shrink-0" />
+                    Preencha largura e comprimento
+                  </p>
+                )}
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -404,32 +429,38 @@ function PartMeasurementInput({
   const displayValue = focused ? draft : value === 0 ? '' : String(value);
 
   return (
-    <input
-      type="text"
-      inputMode="decimal"
-      value={displayValue}
-      onFocus={() => {
-        setFocused(true);
-        setDraft(value === 0 ? '' : String(value));
-      }}
-      onChange={(e) => {
-        const raw = e.target.value.replace(',', '.');
-        if (!/^\d*\.?\d*$/.test(raw)) return;
-        setDraft(raw);
-        if (raw === '' || raw === '.') return;
-        const parsed = parseFloat(raw);
-        if (!Number.isNaN(parsed)) onChange(parsed);
-      }}
-      onBlur={() => {
-        setFocused(false);
-        if (draft === '' || draft === '.') {
-          onChange(0);
-          return;
-        }
-        const parsed = parseFloat(draft);
-        onChange(Number.isNaN(parsed) ? 0 : parsed);
-      }}
-      className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-indigo-400 font-mono"
-    />
+    <div className="relative">
+      <input
+        type="text"
+        inputMode="decimal"
+        value={displayValue}
+        placeholder="0,00"
+        onFocus={() => {
+          setFocused(true);
+          setDraft(value === 0 ? '' : String(value));
+        }}
+        onChange={(e) => {
+          const raw = e.target.value.replace(',', '.');
+          if (!/^\d*\.?\d*$/.test(raw)) return;
+          setDraft(raw);
+          if (raw === '' || raw === '.') return;
+          const parsed = parseFloat(raw);
+          if (!Number.isNaN(parsed)) onChange(parsed);
+        }}
+        onBlur={() => {
+          setFocused(false);
+          if (draft === '' || draft === '.') {
+            onChange(0);
+            return;
+          }
+          const parsed = parseFloat(draft);
+          onChange(Number.isNaN(parsed) ? 0 : parsed);
+        }}
+        className={cn(inputClass, 'h-9 pr-7 tabular-nums')}
+      />
+      <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-slate-500">
+        m
+      </span>
+    </div>
   );
 }

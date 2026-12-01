@@ -23,7 +23,7 @@ export function appliancesToExportRows(appliances: Appliance[]): unknown[][] {
 
 export function downloadAppliancesCatalog(appliances: Appliance[], filename?: string): void {
   const date = new Date().toISOString().slice(0, 10);
-  const rows = [APPLIANCE_EXPORT_HEADERS, ...appliancesToExportRows(appliances)];
+  const rows: unknown[][] = [[...APPLIANCE_EXPORT_HEADERS], ...appliancesToExportRows(appliances)];
   const sheet = XLSX.utils.aoa_to_sheet(rows);
   sheet['!cols'] = [14, 16, 18, 10, 10, 14].map((wch) => ({ wch }));
 

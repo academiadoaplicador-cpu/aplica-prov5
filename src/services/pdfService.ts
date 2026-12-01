@@ -1,43 +1,117 @@
-import { jsPDF } from 'jspdf';
-import { Budget, Material, PaymentTerms } from '../types';
+import type { jsPDF } from 'jspdf';
+import { Budget, BudgetLineItem, FinancialSettings, Material, PaymentTerms } from '../types';
 import { hasPaymentTerms, paymentMethodLines } from '../constants/paymentMethods';
 import { formatCurrency } from '../lib/utils';
 import { databaseService } from './databaseService';
-import { getMaterialRollDimensions } from '../utils/materialRoll';
 import { getPartInfo } from '../utils/vehiclePartsUtils';
 import { getBudgetLineItems } from '../utils/budgetLineItems';
 
+/*
+ * PDF do orçamento (A4, mm). Página branca com faixas azuis nos cantos, título
+ * grande com o número, tabela Serviço / Descrição / Valor, total em caixa azul,
+ * pagamento e termos lado a lado, observações e aceite.
+ */
+
 const PAGE_W = 210;
 const PAGE_H = 297;
-const MARGIN = 16;
+const MARGIN = 15.5;
 const CONTENT_W = PAGE_W - MARGIN * 2;
-const FOOTER_Y = 278;
+const RIGHT = PAGE_W - MARGIN;
+/** Linha do rodapé; o conteúdo para antes de BOTTOM_LIMIT. */
+const FOOTER_Y = 274.5;
+const BOTTOM_LIMIT = FOOTER_Y - 6;
+/** Termos do orçamento quando o aplicador não configurou (ou a busca falhou). */
+export const QUOTE_TERMS_DEFAULTS = {
+  quoteValidityDays: 10,
+  warrantyMonths: 6,
+  executionTerms: 'a combinar conforme a agenda',
+  extraTerms: '',
+};
+
+/** Mesmos limites que o servidor aplica ao salvar. */
+export const QUOTE_TERMS_LIMITS = {
+  validityDays: { min: 1, max: 365 },
+  warrantyMonths: { min: 0, max: 120 },
+  executionTermsMax: 200,
+  extraTermsMax: 600,
+};
+
+/** No máximo tantas linhas de termos extras no PDF (o texto todo cabe em 600 caracteres). */
+const MAX_EXTRA_TERM_LINES = 10;
+
+export type QuoteTerms = typeof QUOTE_TERMS_DEFAULTS;
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const n = Math.round(Number(value));
+  if (value === null || value === undefined || value === '' || !Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+/** Termos do aplicador, com os padrões no que faltar ou vier fora dos limites. */
+export function resolveQuoteTerms(settings?: Partial<FinancialSettings> | null): QuoteTerms {
+  const { validityDays, warrantyMonths } = QUOTE_TERMS_LIMITS;
+  const execution = (settings?.executionTerms ?? '').replace(/\s+/g, ' ').trim();
+  return {
+    quoteValidityDays: clampInt(
+      settings?.quoteValidityDays,
+      validityDays.min,
+      validityDays.max,
+      QUOTE_TERMS_DEFAULTS.quoteValidityDays,
+    ),
+    warrantyMonths: clampInt(
+      settings?.warrantyMonths,
+      warrantyMonths.min,
+      warrantyMonths.max,
+      QUOTE_TERMS_DEFAULTS.warrantyMonths,
+    ),
+    executionTerms: execution.slice(0, QUOTE_TERMS_LIMITS.executionTermsMax) || QUOTE_TERMS_DEFAULTS.executionTerms,
+    extraTerms: (settings?.extraTerms ?? '').slice(0, QUOTE_TERMS_LIMITS.extraTermsMax),
+  };
+}
+
+/**
+ * Linhas de "Termos e condições". Sem garantia (0 meses) a linha é omitida: o
+ * PDF não afirma "sem garantia", que contrariaria a garantia legal do CDC.
+ */
+export function quoteTermsLines(terms: QuoteTerms): string[] {
+  const days = terms.quoteValidityDays;
+  const months = terms.warrantyMonths;
+  // "Prazo de execução: 15 dias úteis" mesmo que o aplicador tenha escrito o rótulo.
+  const execution = terms.executionTerms.replace(/^prazo de execu[çc][ãa]o\s*[:\-–]?\s*/i, '').trim();
+  const lines = [
+    `Validade de ${days} ${days === 1 ? 'dia corrido' : 'dias corridos'} a partir da emissão.`,
+    withPeriod(`Prazo de execução: ${execution || QUOTE_TERMS_DEFAULTS.executionTerms}`),
+  ];
+  if (months > 0) {
+    lines.push(`Garantia de ${months} ${months === 1 ? 'mês' : 'meses'} contra descolamentos ou defeitos de aplicação.`);
+  }
+  terms.extraTerms
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, MAX_EXTRA_TERM_LINES)
+    .forEach((line) => lines.push(withPeriod(line)));
+  return lines;
+}
 
 const C = {
-  slate950: '#020617',
-  slate900: '#0f172a',
-  slate800: '#1e293b',
-  slate700: '#334155',
-  slate600: '#475569',
-  slate500: '#64748b',
-  slate400: '#94a3b8',
-  slate300: '#cbd5e1',
-  slate200: '#e2e8f0',
-  slate100: '#f1f5f9',
+  blueDark: '#163f94', // títulos, total e faixas
+  blue: '#1f6fd6', // faixa clara dos cantos
+  blueLabel: '#1c4aa6', // rótulos ("Cliente", "Serviço"...)
+  blueSoft: '#dce8fa', // faixa bem clara
+  tile: '#0f172a', // quadro da logo
+  ink: '#0f172a',
+  body: '#475569',
+  muted: '#64748b',
+  line: '#e2e8f0',
+  lineStrong: '#4a5f8f',
   white: '#ffffff',
-  indigo600: '#4f46e5',
-  indigo500: '#6366f1',
-  indigo100: '#e0e7ff',
-  emerald600: '#059669',
+  whiteSoft: '#dbe6fb',
 };
 
 function hexToRgb(hex: string): [number, number, number] {
   const h = hex.replace('#', '');
-  return [
-    parseInt(h.slice(0, 2), 16),
-    parseInt(h.slice(2, 4), 16),
-    parseInt(h.slice(4, 6), 16),
-  ];
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 }
 
 function fill(doc: jsPDF, hex: string) {
@@ -50,6 +124,22 @@ function stroke(doc: jsPDF, hex: string) {
 
 function textColor(doc: jsPDF, hex: string) {
   doc.setTextColor(...hexToRgb(hex));
+}
+
+/**
+ * As fontes padrão do jsPDF só têm Latin-1: travessões, aspas curvas e outros
+ * caracteres fora dela saem espaçados ou como lixo ("ÿý"). Troca pelos equivalentes.
+ */
+function pdfText(value: unknown, fallback = ''): string {
+  const s = value === null || value === undefined ? fallback : String(value);
+  return s
+    .replace(/[‒-―−]/g, '-')
+    .replace(/…/g, '...')
+    .replace(/[‘’‚]/g, "'")
+    .replace(/[“”„]/g, '"')
+    .replace(/[•●]/g, '·')
+    .replace(/ /g, ' ')
+    .replace(/[^\u0000-ÿ]/g, '');
 }
 
 const DEFAULT_LOGO = '/logo.png';
@@ -70,22 +160,21 @@ async function loadImageForPdf(src: string): Promise<PdfImage | null> {
         return;
       }
       ctx.drawImage(img, 0, 0);
-      resolve({
-        dataUrl: canvas.toDataURL('image/png'),
-        aspect: img.naturalWidth / img.naturalHeight,
-      });
+      resolve({ dataUrl: canvas.toDataURL('image/png'), aspect: img.naturalWidth / img.naturalHeight });
     };
     img.onerror = () => resolve(null);
     img.src = src;
   });
 }
 
-async function resolvePdfLogo(profilePhotoUrl?: string): Promise<PdfImage | null> {
+/** Logo do aplicador (foto do perfil) ou, sem ela, a do Aplica PRO. */
+async function resolvePdfLogo(profilePhotoUrl?: string): Promise<{ image: PdfImage; custom: boolean } | null> {
   if (profilePhotoUrl?.trim()) {
     const custom = await loadImageForPdf(profilePhotoUrl);
-    if (custom) return custom;
+    if (custom) return { image: custom, custom: true };
   }
-  return loadImageForPdf(DEFAULT_LOGO);
+  const fallback = await loadImageForPdf(DEFAULT_LOGO);
+  return fallback ? { image: fallback, custom: false } : null;
 }
 
 function formatBudgetRef(id: string | undefined | null): string {
@@ -94,21 +183,23 @@ function formatBudgetRef(id: string | undefined | null): string {
   return clean.length > 8 ? clean.slice(-8) : clean;
 }
 
-function formatDate(iso: string | undefined | null): string {
-  if (!iso) return new Date().toLocaleDateString('pt-BR');
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return new Date().toLocaleDateString('pt-BR');
-  return parsed.toLocaleDateString('pt-BR', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  });
+function parseDate(iso: string | undefined | null): Date {
+  const parsed = iso ? new Date(iso) : new Date();
+  return Number.isNaN(parsed.getTime()) ? new Date() : parsed;
 }
 
-function formatMeters(value: number | string | undefined | null): string {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return '0,00';
-  return n.toFixed(2).replace('.', ',');
+function formatShortDate(date: Date): string {
+  return date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+}
+
+/** "+5511999990000" → "(11) 99999-0000"; outros formatos ficam como vieram. */
+function formatPhone(raw: string | undefined | null): string {
+  const text = pdfText(raw).trim();
+  let digits = text.replace(/\D/g, '');
+  if (digits.length >= 12 && digits.startsWith('55')) digits = digits.slice(2);
+  if (digits.length === 11) return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  if (digits.length === 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  return text;
 }
 
 function budgetNumber(value: unknown): number {
@@ -116,500 +207,353 @@ function budgetNumber(value: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function pdfUnit(value: string, unit: 'm' | 'm2' | 'h'): string {
-  if (unit === 'm2') return `${value} m2`;
-  if (unit === 'h') return `${value} h`;
-  return `${value} m`;
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
-function safeText(value: unknown, fallback = ''): string {
-  if (value === null || value === undefined) return fallback;
-  return String(value);
+/** "a, b e c" */
+function joinWithE(parts: string[]): string {
+  if (parts.length <= 1) return parts.join('');
+  return `${parts.slice(0, -1).join(', ')} e ${parts[parts.length - 1]}`;
 }
 
-function truncateLines(
-  doc: jsPDF,
-  text: string | undefined | null,
-  maxWidth: number,
-  maxLines: number,
-): string[] {
-  const safe = safeText(text).trim();
-  if (!safe) return [''];
+/** Lista de peças em frase: "Capô, porta-malas e teto." */
+function piecesSentence(pieces: string[]): string {
+  if (pieces.length === 0) return '';
+  const names = pieces.map((name, i) => {
+    const lower = name.trim().toLocaleLowerCase('pt-BR');
+    return i === 0 ? lower.charAt(0).toLocaleUpperCase('pt-BR') + lower.slice(1) : lower;
+  });
+  return withPeriod(joinWithE(names));
+}
+
+function withPeriod(text: string): string {
+  const t = text.trim();
+  return !t || /[.!?]$/.test(t) ? t : `${t}.`;
+}
+
+function truncateLines(doc: jsPDF, text: string | undefined | null, maxWidth: number, maxLines: number): string[] {
+  const safe = pdfText(text).trim();
+  if (!safe) return [];
   const lines = doc.splitTextToSize(safe, maxWidth) as string[];
   if (lines.length <= maxLines) return lines;
   const trimmed = lines.slice(0, maxLines);
-  const lastLine = trimmed[maxLines - 1];
-  if (lastLine) {
-    trimmed[maxLines - 1] = `${lastLine.replace(/\.\.\.$/, '')}...`;
-  }
+  trimmed[maxLines - 1] = `${trimmed[maxLines - 1].replace(/[.,;:\s]+$/, '')}...`;
   return trimmed;
 }
+
+/** Uma linha da tabela de itens. */
+interface PdfItemRow {
+  title: string;
+  /** "Material e instalação", "3 veículos · Somente mão de obra"... */
+  subtitle: string;
+  /** Material usado, ou o aviso de material não incluso. */
+  description: string;
+  piecesTitle: string;
+  piecesText: string;
+  price: number;
+  /** "Subtotal · 3 veículos" (frota). */
+  priceNote?: string;
+}
+
+type FontStyle = 'normal' | 'bold';
+
+// Colunas da tabela.
+const COL_SERVICE_X = MARGIN + 3.6;
+const COL_SERVICE_W = 50;
+const COL_DESC_X = 72;
+const COL_DESC_W = 80;
+const COL_VALUE_R = RIGHT - 3.6;
 
 class PdfBuilder {
   doc: jsPDF;
   y = 0;
-  accent: string;
 
-  constructor(accent: string) {
-    this.doc = new jsPDF({ unit: 'mm', format: 'a4' });
-    this.accent = accent;
+  constructor(doc: jsPDF) {
+    this.doc = doc;
   }
 
-  /** Garante espaço na página atual; adiciona nova página se necessário. */
-  ensureSpace(neededHeight: number) {
-    if (this.y + neededHeight > FOOTER_Y) {
-      this.doc.addPage();
-      this.y = MARGIN;
-    }
+  private font(style: FontStyle, size: number, color: string) {
+    this.doc.setFont('helvetica', style);
+    this.doc.setFontSize(size);
+    textColor(this.doc, color);
   }
 
-  private drawCard(x: number, y: number, w: number, h: number, fillColor: string, borderColor: string) {
-    fill(this.doc, fillColor);
-    stroke(this.doc, borderColor);
-    this.doc.setLineWidth(0.35);
-    this.doc.roundedRect(x, y, w, h, 2, 2, 'FD');
+  private text(value: string | string[], x: number, y: number, options?: Parameters<jsPDF['text']>[3]) {
+    const safe = Array.isArray(value) ? value.map((v) => pdfText(v)) : pdfText(value);
+    this.doc.text(safe, x, y, options);
   }
 
-  sectionTitle(title: string) {
-    this.y += 4;
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.setFontSize(7.5);
-    textColor(this.doc, C.slate500);
-    this.doc.text(title, MARGIN, this.y);
-    stroke(this.doc, C.slate200);
-    this.doc.setLineWidth(0.25);
-    this.doc.line(MARGIN, this.y + 1.5, MARGIN + CONTENT_W, this.y + 1.5);
-    this.y += 7;
+  private hline(y: number, color = C.line, x1 = MARGIN, x2 = RIGHT, width = 0.25) {
+    stroke(this.doc, color);
+    this.doc.setLineWidth(width);
+    this.doc.line(x1, y, x2, y);
+  }
+
+  /** Quebra de página se o bloco não couber. Retorna true quando abriu página nova. */
+  ensureSpace(neededHeight: number): boolean {
+    if (this.y + neededHeight <= BOTTOM_LIMIT) return false;
+    this.doc.addPage();
+    this.y = 30;
+    return true;
+  }
+
+  /** Faixas azuis nos cantos (superior direito e inferior esquerdo). */
+  private drawCorners() {
+    const d = this.doc;
+    fill(d, C.blueDark);
+    d.triangle(PAGE_W - 40, 0, PAGE_W, 0, PAGE_W, 25.5, 'F');
+    fill(d, C.blue);
+    d.triangle(PAGE_W - 28, 0, PAGE_W, 0, PAGE_W, 15.5, 'F');
+
+    fill(d, C.blueSoft);
+    d.triangle(17, PAGE_H - 12, 22, PAGE_H - 12, 43, PAGE_H, 'F');
+    d.triangle(17, PAGE_H - 12, 43, PAGE_H, 38, PAGE_H, 'F');
+    fill(d, C.blueDark);
+    d.triangle(0, PAGE_H - 15, 0, PAGE_H, 31, PAGE_H, 'F');
+    fill(d, C.blue);
+    d.triangle(0, PAGE_H - 8, 0, PAGE_H, 17, PAGE_H, 'F');
   }
 
   drawHeader(params: {
     businessName: string;
-    logo: PdfImage | null;
-    phone?: string;
-    address?: string;
+    logo: { image: PdfImage; custom: boolean } | null;
+    phone: string;
+    email?: string;
     ref: string;
-    date: string;
+    issueDate: string;
+    validUntil: string;
   }) {
-    const headerH = 38;
-    fill(this.doc, C.slate950);
-    this.doc.rect(0, 0, PAGE_W, headerH, 'F');
-    fill(this.doc, this.accent);
-    this.doc.rect(0, headerH, PAGE_W, 1, 'F');
-
-    const logoH = 12;
+    const tileY = 14;
+    const tileH = 10.6;
     let textX = MARGIN;
 
     if (params.logo) {
-      const logoW = logoH * params.logo.aspect;
-      this.doc.addImage(params.logo.dataUrl, 'PNG', MARGIN, 9, logoW, logoH);
-      textX = MARGIN + logoW + 5;
-    }
-
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.setFontSize(13);
-    textColor(this.doc, C.white);
-    this.doc.text(params.businessName, textX, 16);
-
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setFontSize(7.5);
-    textColor(this.doc, C.slate400);
-    this.doc.text('Envelopamento profissional', textX, 21);
-
-    const contactLines = [params.phone, params.address].filter(Boolean) as string[];
-    contactLines.slice(0, 2).forEach((line, i) => {
-      const truncated =
-        line.length > 52 ? `${line.slice(0, 49)}...` : line;
-      this.doc.text(truncated, textX, 26 + i * 4.5);
-    });
-
-    const badgeW = 48;
-    const badgeX = PAGE_W - MARGIN - badgeW;
-    fill(this.doc, C.slate900);
-    stroke(this.doc, this.accent);
-    this.doc.setLineWidth(0.4);
-    this.doc.roundedRect(badgeX, 8, badgeW, 22, 2.5, 2.5, 'FD');
-
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.setFontSize(6.5);
-    textColor(this.doc, C.indigo100);
-    this.doc.text('ORÇAMENTO', badgeX + badgeW / 2, 14.5, { align: 'center' });
-
-    this.doc.setFontSize(10);
-    textColor(this.doc, C.white);
-    this.doc.text(`#${params.ref}`, badgeX + badgeW / 2, 20.5, { align: 'center' });
-
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setFontSize(6.5);
-    textColor(this.doc, C.slate400);
-    this.doc.text(params.date, badgeX + badgeW / 2, 26, { align: 'center' });
-
-    this.y = headerH + 8;
-  }
-
-  drawClientProject(params: {
-    customerName: string;
-    projectLabel: string;
-    typeLabel: string;
-    pieceSummary?: string;
-  }) {
-    const colW = (CONTENT_W - 5) / 2;
-    const cardH = 22;
-    this.drawCard(MARGIN, this.y, colW, cardH, C.slate100, C.slate200);
-    this.drawCard(MARGIN + colW + 5, this.y, colW, cardH, C.slate100, C.slate200);
-
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.setFontSize(6.5);
-    textColor(this.doc, C.slate500);
-    this.doc.text('CLIENTE', MARGIN + 4, this.y + 6);
-    this.doc.text('PROJETO', MARGIN + colW + 9, this.y + 6);
-
-    this.doc.setFontSize(10);
-    textColor(this.doc, C.slate900);
-    this.doc.text(params.customerName || '—', MARGIN + 4, this.y + 12);
-
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setFontSize(8.5);
-    textColor(this.doc, C.slate700);
-    const projectLines = truncateLines(this.doc, params.projectLabel, colW - 8, 2);
-    this.doc.text(projectLines, MARGIN + colW + 9, this.y + 12);
-
-    this.doc.setFontSize(6.5);
-    textColor(this.doc, this.accent);
-    this.doc.text(params.typeLabel, MARGIN + 4, this.y + 18);
-
-    if (params.pieceSummary) {
-      textColor(this.doc, C.slate500);
-      this.doc.text(params.pieceSummary, MARGIN + colW + 9, this.y + 18);
-    }
-
-    this.y += cardH + 6;
-  }
-
-  drawDescription(text: string) {
-    const innerW = CONTENT_W - 12;
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setFontSize(8);
-    const lines = truncateLines(this.doc, text, innerW, 6);
-    const cardH = 8 + lines.length * 4;
-    this.ensureSpace(cardH + 6);
-
-    this.sectionTitle('DESCRIÇÃO / OBSERVAÇÕES');
-    this.drawCard(MARGIN, this.y, CONTENT_W, cardH, C.white, C.slate200);
-
-    textColor(this.doc, C.slate700);
-    lines.forEach((line, i) => {
-      this.doc.text(line, MARGIN + 6, this.y + 7 + i * 4);
-    });
-
-    this.y += cardH + 6;
-  }
-
-  drawMaterial(params: {
-    name: string;
-    meta: string;
-    colorTexture: string;
-    rollInfo?: string;
-    durability?: string;
-  }) {
-    const innerW = CONTENT_W - 12;
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setFontSize(7.5);
-
-    const lines: string[] = [];
-    if (params.meta) lines.push(params.meta);
-    lines.push(`Cor / textura: ${params.colorTexture}`);
-    if (params.rollInfo) lines.push(params.rollInfo);
-    if (params.durability) lines.push(`Durabilidade: ${params.durability}`);
-
-    const wrappedLines = lines.flatMap((line) =>
-      truncateLines(this.doc, line, innerW, 2),
-    );
-    const cardH = 14 + wrappedLines.length * 4;
-    this.ensureSpace(cardH + 6);
-
-    this.drawCard(MARGIN, this.y, CONTENT_W, cardH, C.white, C.slate200);
-    fill(this.doc, this.accent);
-    this.doc.rect(MARGIN, this.y, 2.5, cardH, 'F');
-
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.setFontSize(10);
-    textColor(this.doc, C.slate900);
-    this.doc.text(truncateLines(this.doc, params.name, innerW, 1)[0], MARGIN + 6, this.y + 8);
-
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setFontSize(7.5);
-    textColor(this.doc, C.slate600);
-    wrappedLines.forEach((line, i) => {
-      this.doc.text(line, MARGIN + 6, this.y + 13 + i * 4);
-    });
-
-    this.y += cardH + 6;
-  }
-
-  drawPiecesList(title: string, pieces: string[]) {
-    if (pieces.length === 0) return;
-
-    const cols = pieces.length > 6 ? 2 : 1;
-    const rowsPerCol = Math.ceil(pieces.length / cols);
-    const maxRows = Math.min(rowsPerCol, 10);
-    const cardH = maxRows * 4.5 + 6;
-    this.ensureSpace(11 + cardH + 4);
-
-    this.sectionTitle(title);
-
-    this.drawCard(MARGIN, this.y, CONTENT_W, cardH, C.white, C.slate200);
-
-    const colW = cols === 2 ? (CONTENT_W - 4) / 2 : CONTENT_W;
-
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setFontSize(7.5);
-    textColor(this.doc, C.slate700);
-
-    const displayPieces = pieces.slice(0, cols * maxRows);
-    displayPieces.forEach((name, i) => {
-      const col = cols === 2 ? i % 2 : 0;
-      const row = cols === 2 ? Math.floor(i / 2) : i;
-      const x = MARGIN + 4 + col * (colW + 4);
-      const lineY = this.y + 5 + row * 4.5;
-      const label = truncateLines(this.doc, name, colW - 6, 1)[0];
-      this.doc.text(`• ${label}`, x, lineY);
-    });
-
-    if (pieces.length > displayPieces.length) {
-      textColor(this.doc, C.slate500);
-      this.doc.setFontSize(6.5);
-      this.doc.text(
-        `+ ${pieces.length - displayPieces.length} peça(s)`,
-        MARGIN + 4,
-        this.y + cardH - 2,
-      );
-    }
-
-    this.y += cardH + 4;
-  }
-
-  /** Cabeçalho de um item quando o orçamento tem vários. */
-  drawItemHeading(index: number, count: number, label: string) {
-    this.ensureSpace(70);
-    this.y += 2;
-    fill(this.doc, this.accent);
-    this.doc.roundedRect(MARGIN, this.y, CONTENT_W, 9, 1.5, 1.5, 'F');
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.setFontSize(8);
-    textColor(this.doc, C.white);
-    const prefix = `ITEM ${index + 1} DE ${count}`;
-    this.doc.text(prefix, MARGIN + 4, this.y + 6);
-    const prefixW = this.doc.getTextWidth(prefix);
-    this.doc.setFont('helvetica', 'normal');
-    const labelText = truncateLines(this.doc, label, CONTENT_W - prefixW - 14, 1)[0];
-    this.doc.text(labelText, MARGIN + 8 + prefixW, this.y + 6);
-    this.y += 14;
-  }
-
-  drawItemSubtotal(value: number) {
-    this.ensureSpace(12);
-    this.drawCard(MARGIN, this.y, CONTENT_W, 9, C.slate100, C.slate200);
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.setFontSize(7.5);
-    textColor(this.doc, C.slate600);
-    this.doc.text('SUBTOTAL DO ITEM', MARGIN + 4, this.y + 6);
-    this.doc.setFontSize(10);
-    textColor(this.doc, C.slate900);
-    this.doc.text(formatCurrency(value), PAGE_W - MARGIN - 4, this.y + 6.2, { align: 'right' });
-    this.y += 14;
-  }
-
-  drawMetrics(metrics: { label: string; value: string }[]) {
-    const metricH = 22;
-    this.ensureSpace(11 + metricH + 8);
-
-    this.sectionTitle('ESTIMATIVAS TÉCNICAS');
-
-    const gap = 4;
-    const metricW = (CONTENT_W - gap * (metrics.length - 1)) / metrics.length;
-
-    metrics.forEach((m, i) => {
-      const mx = MARGIN + i * (metricW + gap);
-      this.drawCard(mx, this.y, metricW, metricH, C.slate100, C.slate200);
-
-      this.doc.setFont('helvetica', 'bold');
-      this.doc.setFontSize(6);
-      textColor(this.doc, C.slate500);
-      const labelLines = truncateLines(this.doc, m.label.toUpperCase(), metricW - 4, 2);
-      labelLines.forEach((line, li) => {
-        this.doc.text(line, mx + metricW / 2, this.y + 6 + li * 3.2, { align: 'center' });
-      });
-
-      this.doc.setFont('helvetica', 'bold');
-      this.doc.setFontSize(11);
-      textColor(this.doc, C.slate900);
-      this.doc.text(m.value, mx + metricW / 2, this.y + 17, { align: 'center' });
-    });
-
-    this.y += metricH + 8;
-  }
-
-  drawTotalPrice(totalPrice: number) {
-    const boxH = 22;
-    this.ensureSpace(boxH + 8);
-
-    fill(this.doc, this.accent);
-    this.doc.roundedRect(MARGIN, this.y, CONTENT_W, boxH, 2.5, 2.5, 'F');
-
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.setFontSize(7.5);
-    textColor(this.doc, C.indigo100);
-    this.doc.text('INVESTIMENTO TOTAL', MARGIN + 6, this.y + 9);
-
-    this.doc.setFontSize(17);
-    textColor(this.doc, C.white);
-    this.doc.text(formatCurrency(totalPrice), PAGE_W - MARGIN - 6, this.y + 17, {
-      align: 'right',
-    });
-
-    this.y += boxH + 8;
-  }
-
-  /** Formas de pagamento em destaque, logo abaixo do valor total. */
-  drawPaymentTerms(paymentTerms: PaymentTerms | undefined, total: number) {
-    if (!hasPaymentTerms(paymentTerms)) return;
-
-    const methods = paymentMethodLines(paymentTerms, total);
-    const notes = paymentTerms.notes.trim().replace(/\s+/g, ' ');
-    const rowH = 5.5;
-    const innerLeft = MARGIN + 5;
-    const innerRight = PAGE_W - MARGIN - 5;
-    const dotW = 3; // bolinha + espaço antes do nome
-    const gapW = 7; // entre uma forma e a próxima
-
-    // Formas lado a lado, quebrando linha quando não cabem: ocupa pouca altura.
-    const measured = methods.map((m) => {
-      this.doc.setFont('helvetica', 'bold');
-      this.doc.setFontSize(9);
-      const labelW = this.doc.getTextWidth(m.label);
-      this.doc.setFont('helvetica', 'normal');
-      this.doc.setFontSize(8.5);
-      const detailW = m.detail ? this.doc.getTextWidth(m.detail) + 1.5 : 0;
-      return { ...m, labelW, width: dotW + labelW + detailW };
-    });
-    const lines: (typeof measured)[] = [];
-    let cursor = innerLeft;
-    measured.forEach((m) => {
-      const current = lines[lines.length - 1];
-      if (current && cursor + m.width <= innerRight) {
-        current.push(m);
-        cursor += m.width + gapW;
-      } else {
-        lines.push([m]);
-        cursor = innerLeft + m.width + gapW;
+      const { image, custom } = params.logo;
+      // A logo padrão tem bastante margem transparente: ocupa a altura toda do quadro.
+      let h = custom ? tileH - 2 : tileH + 1;
+      let w = h * image.aspect;
+      if (w > 26) {
+        w = 26;
+        h = w / image.aspect;
       }
-    });
-
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setFontSize(7.5);
-    const noteLines = notes
-      ? truncateLines(this.doc, `Observações: ${notes}`, CONTENT_W - 10, 4)
-      : [];
-    const notesH = noteLines.length > 0 ? (lines.length > 0 ? 3 : 0) + noteLines.length * 3.6 : 0;
-    const cardH = 4 + lines.length * rowH + notesH + 3;
-    this.ensureSpace(11 + cardH + 4);
-
-    this.sectionTitle('FORMAS DE PAGAMENTO');
-    this.drawCard(MARGIN, this.y, CONTENT_W, cardH, C.white, C.slate200);
-
-    let lineY = this.y + 4 + 3.6;
-    lines.forEach((line) => {
-      let x = innerLeft;
-      line.forEach((m) => {
-        fill(this.doc, this.accent);
-        this.doc.circle(x + 0.9, lineY - 1.1, 0.9, 'F');
-
-        this.doc.setFont('helvetica', 'bold');
-        this.doc.setFontSize(9);
-        textColor(this.doc, C.slate900);
-        this.doc.text(m.label, x + dotW, lineY);
-
-        if (m.detail) {
-          this.doc.setFont('helvetica', 'normal');
-          this.doc.setFontSize(8.5);
-          textColor(this.doc, C.slate600);
-          const maxW = innerRight - (x + dotW + m.labelW + 1.5);
-          const detail = truncateLines(this.doc, m.detail, maxW, 1)[0];
-          this.doc.text(detail, x + dotW + m.labelW + 1.5, lineY);
-        }
-        x += m.width + gapW;
-      });
-      lineY += rowH;
-    });
-
-    if (noteLines.length > 0) {
-      if (lines.length > 0) {
-        stroke(this.doc, C.slate200);
-        this.doc.setLineWidth(0.2);
-        this.doc.line(MARGIN + 5, lineY - 3.3, PAGE_W - MARGIN - 5, lineY - 3.3);
-        lineY += 0.2;
+      const tileW = Math.max(16, w + (custom ? 4 : 2));
+      // Logo do Aplica PRO (clara) no quadro escuro; logo do aplicador no quadro branco.
+      fill(this.doc, custom ? C.white : C.tile);
+      if (custom) {
+        stroke(this.doc, C.line);
+        this.doc.setLineWidth(0.25);
       }
-      this.doc.setFont('helvetica', 'normal');
-      this.doc.setFontSize(7.5);
-      textColor(this.doc, C.slate700);
-      this.doc.text(noteLines, MARGIN + 5, lineY);
+      this.doc.roundedRect(MARGIN, tileY, tileW, tileH, 1.4, 1.4, custom ? 'FD' : 'F');
+      this.doc.addImage(image.dataUrl, 'PNG', MARGIN + (tileW - w) / 2, tileY + (tileH - h) / 2 + (custom ? 0 : 0.6), w, h);
+      textX = MARGIN + tileW + 3.2;
     }
 
-    this.y += cardH + 4;
+    this.font('bold', 11, C.ink);
+    this.text(truncateLines(this.doc, params.businessName, 110, 1), textX, tileY + 4);
+    this.font('normal', 8.5, C.body);
+    this.text('Envelopamento profissional', textX, tileY + 8.4);
+
+    this.font('normal', 8.2, C.body);
+    const contact = [params.phone, pdfText(params.email).trim()].filter(Boolean);
+    contact.forEach((line, i) => this.text(line, RIGHT, 26 + i * 4.3, { align: 'right' }));
+
+    this.font('bold', 25, C.blueDark);
+    this.text(`Orçamento #${params.ref}`, MARGIN, 41.6);
+    this.font('normal', 8.6, C.body);
+    this.text(`Emitido em ${params.issueDate}   ·   Válido até ${params.validUntil}`, MARGIN, 48.9);
+
+    this.hline(54);
+    this.y = 62;
   }
 
-  drawTerms(paymentTerms: PaymentTerms | undefined) {
-    // Com formas de pagamento, elas já têm a própria seção acima.
-    const terms = [
-      'Validade: 10 dias corridos a partir da emissão.',
-      'Prazo de execução: a combinar conforme agenda.',
-      'Garantia de 6 meses contra descolamentos ou defeitos de aplicação.',
-      ...(hasPaymentTerms(paymentTerms)
-        ? []
-        : ['Pagamento e condições comerciais: a definir na aprovação.']),
-    ];
+  /** Cliente e projeto em duas colunas. */
+  drawParties(params: { customerName: string; projectHeading: string; projectLabel: string }) {
+    const colX = 89;
+    this.font('bold', 7.6, C.blueLabel);
+    this.text('Cliente', MARGIN, this.y);
+    this.text(params.projectHeading, colX, this.y);
 
-    // Título (11) + linhas (4,6 cada) até a última caber acima do rodapé
-    // (maxY). Se não couber tudo, os termos vão inteiros para a próxima página.
-    const maxY = FOOTER_Y - 6;
-    this.ensureSpace(11 + (terms.length - 1) * 4.6 + (FOOTER_Y - maxY));
+    this.font('bold', 11.5, C.ink);
+    const customer = truncateLines(this.doc, params.customerName || '-', colX - MARGIN - 4, 2);
+    this.text(customer, MARGIN, this.y + 6, { lineHeightFactor: 1.25 });
+    this.font('normal', 11, C.ink);
+    const project = truncateLines(this.doc, params.projectLabel, RIGHT - colX, 2);
+    this.text(project, colX, this.y + 6, { lineHeightFactor: 1.25 });
 
-    this.sectionTitle('TERMOS E CONDIÇÕES');
+    const lines = Math.max(customer.length, project.length);
+    this.y += 6 + lines * 5 + 13;
+  }
 
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setFontSize(7);
-    textColor(this.doc, C.slate600);
+  private drawTableHeader() {
+    this.font('bold', 10, C.blueLabel);
+    this.text('Serviço', COL_SERVICE_X, this.y);
+    this.text('Descrição', COL_DESC_X, this.y);
+    this.text('Valor', COL_VALUE_R, this.y, { align: 'right' });
+    this.hline(this.y + 4.4, C.lineStrong, MARGIN, RIGHT, 0.3);
+    this.y += 4.4;
+  }
 
-    terms.forEach((term, i) => {
-      if (this.y > maxY) return;
-      const lines = truncateLines(this.doc, `${i + 1}. ${term}`, CONTENT_W, 3);
-      this.doc.text(lines, MARGIN, this.y);
-      this.y += lines.length * 3.6 + 1;
+  drawItemsTable(rows: PdfItemRow[]) {
+    this.ensureSpace(40);
+    this.drawTableHeader();
+
+    rows.forEach((row) => {
+      this.font('normal', 10.5, C.ink);
+      const titleLines = truncateLines(this.doc, row.title, COL_SERVICE_W, 2);
+      this.font('normal', 8, C.body);
+      const subLines = truncateLines(this.doc, row.subtitle, COL_SERVICE_W, 2);
+      this.font('normal', 9, C.body);
+      const descLines = truncateLines(this.doc, row.description, COL_DESC_W, 3);
+      const pieceLines = truncateLines(this.doc, row.piecesText, COL_DESC_W, 6);
+
+      const leftH = titleLines.length * 4.8 + 1.4 + subLines.length * 3.7;
+      const descH =
+        descLines.length * 4.1 + (row.piecesTitle ? 1.2 + 4.6 + pieceLines.length * 4.1 : 0);
+      const rowH = 6 + Math.max(leftH, descH, row.priceNote ? 9 : 5) + 3;
+
+      if (this.ensureSpace(rowH)) this.drawTableHeader();
+      const top = this.y + 6.2; // linha de base da primeira linha
+
+      this.font('normal', 10.5, C.ink);
+      this.text(titleLines, COL_SERVICE_X, top, { lineHeightFactor: 1.3 });
+      this.font('normal', 8, C.body);
+      this.text(subLines, COL_SERVICE_X, top + titleLines.length * 4.8 + 1.4, { lineHeightFactor: 1.3 });
+
+      let dy = top;
+      this.font('normal', 9, C.body);
+      this.text(descLines, COL_DESC_X, dy, { lineHeightFactor: 1.3 });
+      dy += descLines.length * 4.1;
+      if (row.piecesTitle) {
+        dy += 1.2;
+        this.font('bold', 9, C.ink);
+        this.text(row.piecesTitle, COL_DESC_X, dy);
+        dy += 4.6;
+        this.font('normal', 9, C.body);
+        this.text(pieceLines, COL_DESC_X, dy, { lineHeightFactor: 1.3 });
+      }
+
+      this.font('bold', 11, C.ink);
+      this.text(formatCurrency(row.price), COL_VALUE_R, top, { align: 'right' });
+      if (row.priceNote) {
+        this.font('normal', 7.6, C.body);
+        this.text(row.priceNote, COL_VALUE_R, top + 4.8, { align: 'right' });
+      }
+
+      this.y += rowH;
+      this.hline(this.y);
     });
   }
 
-  drawFooter(email?: string) {
-    stroke(this.doc, C.slate200);
-    this.doc.setLineWidth(0.25);
-    this.doc.line(MARGIN, FOOTER_Y - 3, PAGE_W - MARGIN, FOOTER_Y - 3);
+  /** Total na caixa azul, alinhada à direita. */
+  drawTotal(total: number) {
+    const boxW = 64.5;
+    const boxH = 10.8;
+    this.ensureSpace(4 + boxH + 10);
+    this.y += 4.2;
+    const x = RIGHT - boxW;
+    fill(this.doc, C.blueDark);
+    this.doc.roundedRect(x, this.y, boxW, boxH, 0.8, 0.8, 'F');
+    this.font('bold', 9, C.whiteSoft);
+    this.text('Total', x + 3.8, this.y + 6.9);
+    this.font('bold', 14, C.white);
+    this.text(formatCurrency(total), RIGHT - 3.6, this.y + 7.2, { align: 'right' });
+    this.y += boxH + 12;
+  }
 
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.setFontSize(6.5);
-    textColor(this.doc, this.accent);
-    this.doc.text('APLICA PRO', PAGE_W / 2, FOOTER_Y + 1, { align: 'center' });
+  private sectionHeading(title: string, x: number, y: number) {
+    this.font('bold', 11, C.blueDark);
+    this.text(title, x, y);
+  }
 
-    this.doc.setFont('helvetica', 'normal');
-    this.doc.setFontSize(6);
-    textColor(this.doc, C.slate400);
-    this.doc.text(
-      'Tecnologia para envelopamento · Documento gerado eletronicamente',
-      PAGE_W / 2,
-      FOOTER_Y + 5,
-      { align: 'center' },
-    );
+  /** Forma de pagamento (esquerda) e termos (direita), lado a lado. */
+  drawPaymentAndTerms(paymentTerms: PaymentTerms | undefined, total: number, terms: string[]) {
+    const colW = (CONTENT_W - 8) / 2;
+    const rightX = MARGIN + colW + 8;
+    const lineH = 4.3;
+    const paragraphGap = 1.2;
 
-    if (email) {
-      this.doc.text(email, PAGE_W / 2, FOOTER_Y + 9, { align: 'center' });
+    const paragraphs: string[] = [];
+    if (hasPaymentTerms(paymentTerms)) {
+      const methods = paymentMethodLines(paymentTerms, total).map((m) => {
+        const short = m.label.replace(/^Cartão de /i, '');
+        const label = short.charAt(0).toUpperCase() + short.slice(1);
+        // Só a condição ("em até 6x sem juros"), sem o valor da parcela.
+        const detail = m.detail?.split(' · ')[0];
+        return detail ? `${label} ${detail}` : label;
+      });
+      if (methods.length) paragraphs.push(withPeriod(methods.join(' · ')));
+      const notes = paymentTerms.notes.trim().replace(/\s+/g, ' ');
+      if (notes) paragraphs.push(withPeriod(notes));
+    } else {
+      paragraphs.push('A definir na aprovação.');
+    }
+
+    this.font('normal', 8.8, C.body);
+    const leftLines = paragraphs.map((p) => truncateLines(this.doc, p, colW, 4));
+    const rightLines = terms.map((t) => truncateLines(this.doc, t, colW, 4));
+    const height = (blocks: string[][]) =>
+      blocks.reduce((acc, l) => acc + l.length * lineH + paragraphGap, 0);
+    const blockH = 6.5 + Math.max(height(leftLines), height(rightLines));
+    this.ensureSpace(blockH + 6);
+
+    this.sectionHeading('Forma de pagamento', MARGIN, this.y);
+    this.sectionHeading('Termos e condições', rightX, this.y);
+
+    const drawColumn = (blocks: string[][], x: number) => {
+      let cy = this.y + 6.5;
+      this.font('normal', 8.8, C.body);
+      blocks.forEach((lines) => {
+        this.text(lines, x, cy, { lineHeightFactor: 1.3 });
+        cy += lines.length * lineH + paragraphGap;
+      });
+    };
+    drawColumn(leftLines, MARGIN);
+    drawColumn(rightLines, rightX);
+
+    this.y += blockH + 7;
+  }
+
+  drawObservations(text: string) {
+    this.font('normal', 8.8, C.body);
+    const lines = truncateLines(this.doc, text, CONTENT_W, 8);
+    if (lines.length === 0) return;
+    const blockH = 6.5 + lines.length * 4.3;
+    this.ensureSpace(blockH + 6);
+    this.sectionHeading('Observações', MARGIN, this.y);
+    this.font('normal', 8.8, C.body);
+    this.text(lines, MARGIN, this.y + 6.5, { lineHeightFactor: 1.3 });
+    this.y += blockH + 7;
+  }
+
+  /** Aceite: texto, assinatura do cliente e data. */
+  drawAcceptance() {
+    const blockH = 26;
+    this.ensureSpace(blockH);
+    this.sectionHeading('Aceite do orçamento', MARGIN, this.y);
+    this.font('normal', 8.8, C.body);
+    this.text('Declaro estar de acordo com os serviços e valores descritos neste orçamento.', MARGIN, this.y + 6);
+
+    const lineY = this.y + 21;
+    this.hline(lineY, '#94a3b8', MARGIN, 123, 0.25);
+    this.hline(lineY, '#94a3b8', 155.7, RIGHT, 0.25);
+    this.font('normal', 7.6, C.body);
+    this.text('Assinatura do cliente', MARGIN, lineY + 4);
+    this.text('Data', 155.7, lineY + 4);
+    this.y += blockH;
+  }
+
+  /** Cantos, rodapé (endereço) e numeração em todas as páginas. */
+  drawPageChrome(address: string) {
+    const total = this.doc.getNumberOfPages();
+    for (let page = 1; page <= total; page++) {
+      this.doc.setPage(page);
+      this.drawCorners();
+      this.hline(FOOTER_Y);
+      this.font('normal', 8, C.body);
+      if (address) this.text(truncateLines(this.doc, address, 120, 1), MARGIN, FOOTER_Y + 5.6);
+      const right = total > 1 ? `Gerado com Aplica PRO  ·  Página ${page} de ${total}` : 'Gerado com Aplica PRO';
+      this.text(right, RIGHT, FOOTER_Y + 5.6, { align: 'right' });
     }
   }
 
@@ -631,184 +575,151 @@ class PdfBuilder {
   }
 }
 
+/** Nome de arquivo sem acentos: "Orcamento_Joao_Servico_1A2B3C4D.pdf". */
+function fileSafe(value: string): string {
+  return (
+    value
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/\s+/g, '_')
+      .replace(/[^\w-]/g, '') || 'Cliente'
+  );
+}
+
+/** "Avery Dennison 1105 EZRS · Branco para impressão." */
+function materialDescription(material: Material | undefined): string {
+  if (!material) return 'Material personalizado.';
+  const name = material.name?.trim() || 'Material personalizado';
+  const brand = material.brand?.trim();
+  const product = brand && !name.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${name}` : name;
+  const color = material.colorTexture?.replace(/[()]/g, '').replace(/\s+/g, ' ').trim();
+  return withPeriod(color ? `${product} · ${color}` : product);
+}
+
+/** Rótulo do item sem o prefixo da categoria ("Eletrodomésticos: Brastemp X" → "Geladeira Brastemp X"). */
+function itemTitle(item: BudgetLineItem): string {
+  const label = item.label.replace(/^(Eletrodomésticos|Móveis|Parede):\s*/i, '');
+  const type = typeof item.editor?.selectedApplianceType === 'string' ? item.editor.selectedApplianceType.trim() : '';
+  return type && !label.toLowerCase().startsWith(type.toLowerCase()) ? `${type} ${label}` : label;
+}
+
 export const pdfService = {
-  generateBudgetPDF: async (
-    budget: Budget,
-    options?: { material?: Material | null },
-  ) => {
+  generateBudgetPDF: async (budget: Budget, options?: { material?: Material | null }) => {
     let user = null;
     let materials: Awaited<ReturnType<typeof databaseService.getMaterials>> = [];
     let vehicles: Awaited<ReturnType<typeof databaseService.getVehicles>> = [];
     let profile = null;
+    let settings: FinancialSettings | null = null;
 
     try {
-      [user, materials, vehicles] = await Promise.all([
+      [user, materials, vehicles, settings] = await Promise.all([
         databaseService.getUser(),
         databaseService.getMaterials().catch(() => []),
         databaseService.getVehicles().catch(() => []),
+        // Sem as configurações o PDF sai com os termos padrão.
+        databaseService.getFinancialSettings().catch(() => null),
       ]);
       if (user) {
         profile = await databaseService.getProfile(user.id).catch(() => null);
       }
     } catch (e) {
-      throw new Error(
-        e instanceof Error
-          ? e.message
-          : 'Erro ao carregar dados para o PDF. Verifique sua conexão.',
-      );
+      throw new Error(e instanceof Error ? e.message : 'Erro ao carregar dados para o PDF. Verifique sua conexão.');
     }
 
     try {
-      const logo = await resolvePdfLogo(profile?.photoUrl);
+      // jsPDF só é baixado quando alguém gera um PDF (fora do bundle inicial).
+      const [{ jsPDF: JsPDF }, logo] = await Promise.all([
+        import('jspdf'),
+        resolvePdfLogo(profile?.photoUrl),
+      ]);
+      const quoteTerms = resolveQuoteTerms(settings);
+      const businessName = user?.businessName || 'Aplica PRO';
+      const isAutomotive = budget.type === 'Automotivo';
+      const lineItems = getBudgetLineItems(budget);
 
-    const businessName = user?.businessName || 'Aplica PRO';
-    const isAutomotive = budget.type === 'Automotivo';
-    const accent = isAutomotive ? C.indigo600 : C.emerald600;
+      const issued = parseDate(budget.date);
+      const validUntilDate = new Date(issued);
+      validUntilDate.setDate(validUntilDate.getDate() + quoteTerms.quoteValidityDays);
 
-    const lineItems = getBudgetLineItems(budget);
-    const multi = lineItems.length > 1;
+      const rows: PdfItemRow[] = lineItems.map((item) => {
+        // Sem material = orçamento só de serviço (mão de obra).
+        const serviceOnly = !item.materialId;
+        const material = serviceOnly
+          ? undefined
+          : (options?.material && options.material.id === item.materialId ? options.material : undefined) ??
+            materials.find((m) => m.id === item.materialId);
+        const vehicleQty = Math.max(1, item.vehicleQuantity ?? 1);
+        const vehicle = vehicles.find((v) => v.id === item.vehicleId);
 
-    // Cálculo e conteúdo de cada item, cada um com o próprio material.
-    const sections = lineItems.map((item) => {
-      const material =
-        (options?.material && options.material.id === item.materialId
-          ? options.material
-          : undefined) ?? materials.find((m) => m.id === item.materialId);
-      const rollDims = getMaterialRollDimensions(material);
-      const vehicleQty = Math.max(1, item.vehicleQuantity ?? 1);
-      const vehicle = vehicles.find((v) => v.id === item.vehicleId);
+        const pieces = isAutomotive
+          ? item.items.map((p) => getPartInfo(p.partId, vehicle).name).filter((n): n is string => Boolean(n))
+          : item.items
+              .filter((p) => p.name && String(p.name).trim().length > 0)
+              .map((p) => (p.quantity > 1 ? `${p.name} (${p.quantity}x)` : p.name!));
+        const pieceCount = isAutomotive
+          ? pieces.length
+          : item.items.reduce((acc, p) => acc + Math.max(1, p.quantity || 1), 0);
 
-      const pieceLabels = isAutomotive
-        ? item.items
-            .map((p) => getPartInfo(p.partId, vehicle).name)
-            .filter((name): name is string => Boolean(name))
-        : item.items
-            .filter((p) => p.name && String(p.name).trim().length > 0)
-            .map((p) => (p.quantity > 1 ? `${p.name} ×${p.quantity}` : p.name!));
+        const piecesTitle =
+          pieceCount === 0
+            ? ''
+            : isAutomotive
+              ? vehicleQty > 1
+                ? `${plural(pieceCount, 'peça', 'peças')} por veículo`
+                : plural(pieceCount, 'peça incluída', 'peças incluídas')
+              : plural(pieceCount, 'face incluída', 'faces incluídas');
 
-      const rollsNeeded =
-        item.rollsNeeded ??
-        (rollDims && budgetNumber(item.totalMaterialMeters) > 0.001
-          ? Math.max(1, Math.ceil(budgetNumber(item.totalMaterialMeters) / rollDims.length))
-          : 1);
-
-      const lengthMetric = {
-        label: isAutomotive && vehicleQty > 1 ? 'Comprimento total' : 'Comprimento usado',
-        value: pdfUnit(formatMeters(budgetNumber(item.totalMaterialMeters)), 'm'),
-      };
-      const areaMetric = {
-        label: 'Material usado + 15%',
-        value: pdfUnit(formatMeters(budgetNumber(item.totalMaterialM2)), 'm2'),
-      };
-      const hoursMetric = {
-        label: 'Mão de obra',
-        value: pdfUnit(budgetNumber(item.totalHours).toFixed(1), 'h'),
-      };
-
-      return {
-        item,
-        vehicleQty,
-        pieceLabels,
-        material: {
-          name: material?.name || 'Material personalizado',
-          meta: [material?.brand, material?.type, material?.line].filter(Boolean).join(' · ') || '—',
-          colorTexture: material?.colorTexture || 'Padrão',
-          rollInfo: rollDims
-            ? `Rolo: ${formatMeters(rollDims.width)} m (larg.) × ${formatMeters(rollDims.length)} m (comp.)`
-            : undefined,
-          durability: material?.durability,
-        },
-        metrics: isAutomotive
-          ? [
-              { label: 'Veículos', value: String(vehicleQty) },
-              { label: 'Rolos necessários', value: String(rollsNeeded) },
-              lengthMetric,
-              areaMetric,
-              hoursMetric,
-            ]
-          : [lengthMetric, areaMetric, hoursMetric],
-      };
-    });
-
-    const first = sections[0];
-    const displayProjectLabel = multi
-      ? lineItems.map((item) => item.label).join(' + ')
-      : isAutomotive && first.vehicleQty > 1
-        ? `${first.item.label} · ${first.vehicleQty} veículos`
-        : first.item.label;
-    const typeLabel = budget.subType ? `${budget.type} · ${budget.subType}` : budget.type;
-
-    const pieceSummary = multi
-      ? `${lineItems.length} itens no orçamento`
-      : isAutomotive
-        ? first.pieceLabels.length > 0
-          ? first.vehicleQty > 1
-            ? `${first.vehicleQty} veículos · ${first.pieceLabels.length} peça(s) por unidade`
-            : `${first.pieceLabels.length} peça${first.pieceLabels.length > 1 ? 's' : ''}`
-          : undefined
-        : first.pieceLabels.length > 0
-          ? `${first.pieceLabels.length} face${first.pieceLabels.length > 1 ? 's' : ''}`
-          : undefined;
-
-    const piecesTitle = isAutomotive ? 'PEÇAS INCLUÍDAS' : 'FACES / PEÇAS INCLUÍDAS';
-
-    const pdf = new PdfBuilder(accent);
-
-    pdf.drawHeader({
-      businessName,
-      logo,
-      phone: profile?.phone,
-      address: profile?.address,
-      ref: formatBudgetRef(budget.id),
-      date: formatDate(budget.date),
-    });
-
-    pdf.sectionTitle('DADOS DO ORÇAMENTO');
-    pdf.drawClientProject({
-      customerName: safeText(budget.customerName, '—'),
-      projectLabel: displayProjectLabel,
-      typeLabel,
-      pieceSummary,
-    });
-
-    if (budget.description?.trim()) {
-      pdf.drawDescription(budget.description.trim());
-    }
-
-    if (multi) {
-      sections.forEach((section, index) => {
-        pdf.drawItemHeading(index, sections.length, section.item.label);
-        pdf.drawMaterial(section.material);
-        pdf.drawMetrics(section.metrics);
-        pdf.drawPiecesList(piecesTitle, section.pieceLabels);
-        pdf.drawItemSubtotal(budgetNumber(section.item.totalPrice));
+        const mode = serviceOnly ? 'Somente mão de obra' : 'Material e instalação';
+        return {
+          title: itemTitle(item),
+          subtitle: vehicleQty > 1 ? `${vehicleQty} veículos · ${mode}` : mode,
+          description: serviceOnly ? 'Material não incluso no orçamento.' : materialDescription(material),
+          piecesTitle,
+          piecesText: piecesSentence(pieces),
+          price: budgetNumber(item.totalPrice),
+          priceNote: vehicleQty > 1 ? `Subtotal · ${vehicleQty} veículos` : undefined,
+        };
       });
-      pdf.drawTotalPrice(budgetNumber(budget.totalPrice));
-      pdf.drawPaymentTerms(budget.paymentTerms, budgetNumber(budget.totalPrice));
-    } else {
-      pdf.sectionTitle('MATERIAL SELECIONADO');
-      pdf.drawMaterial(first.material);
-      pdf.drawMetrics(first.metrics);
-      pdf.drawTotalPrice(budgetNumber(budget.totalPrice));
-      pdf.drawPaymentTerms(budget.paymentTerms, budgetNumber(budget.totalPrice));
-      pdf.drawPiecesList(piecesTitle, first.pieceLabels);
-    }
 
-    pdf.drawTerms(budget.paymentTerms);
-    pdf.drawFooter(user?.email);
+      // "BYD ATTO, Fiat Strada e Toyota Hilux" (sem o ano, que já está na tabela).
+      const projectLabel =
+        rows.length > 1
+          ? joinWithE(rows.map((r) => r.title.replace(/\s*\(\d{4}\)\s*$/, '')))
+          : (rows[0]?.title ?? '-');
 
-    const safeName =
-      safeText(budget.customerName, 'Cliente')
-        .replace(/\s+/g, '_')
-        .replace(/[^\w-]/g, '') || 'Cliente';
-    pdf.save(`Orcamento_${safeName}_${formatBudgetRef(budget.id)}.pdf`);
+      const pdf = new PdfBuilder(new JsPDF({ unit: 'mm', format: 'a4' }));
+
+      pdf.drawHeader({
+        businessName,
+        logo,
+        phone: formatPhone(profile?.phone),
+        email: user?.email,
+        ref: formatBudgetRef(budget.id),
+        issueDate: formatShortDate(issued),
+        validUntil: formatShortDate(validUntilDate),
+      });
+
+      pdf.drawParties({
+        customerName: pdfText(budget.customerName, '-'),
+        projectHeading: isAutomotive ? 'Envelopamento automotivo' : 'Envelopamento decorativo',
+        projectLabel,
+      });
+
+      pdf.drawItemsTable(rows);
+      pdf.drawTotal(budgetNumber(budget.totalPrice));
+      pdf.drawPaymentAndTerms(budget.paymentTerms, budgetNumber(budget.totalPrice), quoteTermsLines(quoteTerms));
+
+      if (budget.description?.trim()) {
+        pdf.drawObservations(budget.description.trim());
+      }
+
+      pdf.drawAcceptance();
+      pdf.drawPageChrome(pdfText(profile?.address).trim());
+
+      pdf.save(`Orcamento_${fileSafe(pdfText(budget.customerName, 'Cliente'))}_${formatBudgetRef(budget.id)}.pdf`);
     } catch (e) {
       console.error('[pdfService]', e);
-      throw new Error(
-        e instanceof Error
-          ? e.message
-          : 'Erro ao montar o PDF. Tente novamente.',
-      );
+      throw new Error(e instanceof Error ? e.message : 'Erro ao montar o PDF. Tente novamente.');
     }
   },
 };

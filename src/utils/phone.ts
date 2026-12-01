@@ -57,6 +57,12 @@ export function formatStoredPhone(countryCode: string, nationalDigits: string): 
  */
 export function buildWhatsAppUrl(phone: string, message?: string): string | null {
   const digits = digitsOnly(phone);
+  // Com "+" o número já traz o DDI (ex.: +41791234567): usa como está.
+  if (phone.trim().startsWith('+')) {
+    if (digits.length < 7) return null;
+    const text = message ? `?text=${encodeURIComponent(message)}` : '';
+    return `https://wa.me/${digits}${text}`;
+  }
   if (digits.length < 10) return null;
   const withCountry = digits.length <= 11 ? `55${digits}` : digits;
   const text = message ? `?text=${encodeURIComponent(message)}` : '';
@@ -70,6 +76,23 @@ export function parseStoredPhone(
   const trimmed = stored.trim();
   if (!trimmed) {
     return { countryCode: defaultCountry, national: '', formatted: '' };
+  }
+
+  // Sem "+" e com 10–11 dígitos: número brasileiro antigo, salvo sem DDI (DDD + número).
+  // Sem isso, "41999998888" (Curitiba) seria lido como Suíça (+41) e "11…" como EUA (+1).
+  const legacyDigits = digitsOnly(trimmed);
+  if (
+    defaultCountry === '+55' &&
+    !trimmed.startsWith('+') &&
+    legacyDigits.length >= 10 &&
+    legacyDigits.length <= 11
+  ) {
+    const brazil = findCountryByDial('+55') || COUNTRY_PHONE_LIST[0];
+    return {
+      countryCode: brazil.dial,
+      national: legacyDigits,
+      formatted: formatNationalPhone(legacyDigits, brazil),
+    };
   }
 
   const sorted = [...COUNTRY_PHONE_LIST].sort((a, b) => b.dial.length - a.dial.length);
@@ -93,6 +116,18 @@ export function parseStoredPhone(
     national,
     formatted: formatNationalPhone(national, country),
   };
+}
+
+/**
+ * WhatsApp com DDI. Brasil: DDD + 8 ou 9 dígitos. Outros países: 6 a 14 dígitos
+ * nacionais, sem passar de 15 dígitos contando o DDI (E.164).
+ */
+export function isValidWhatsAppPhone(countryDial: string, nationalDigits: string): boolean {
+  const d = digitsOnly(nationalDigits);
+  const dial = digitsOnly(countryDial);
+  if (!dial) return false;
+  if (dial === '55') return d.length >= 10 && d.length <= 11;
+  return d.length >= 6 && d.length <= 14 && dial.length + d.length <= 15;
 }
 
 export function isValidNationalPhone(country: CountryDial, nationalDigits: string): boolean {

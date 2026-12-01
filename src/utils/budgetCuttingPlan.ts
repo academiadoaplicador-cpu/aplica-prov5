@@ -86,6 +86,8 @@ export function buildBudgetCuttingPlan(
   const itemsWithoutRoll: string[] = [];
 
   lineItems.forEach((item, index) => {
+    // Item só de serviço: não consome rolo, fica fora do plano de corte.
+    if (!item.materialId) return;
     const material = materials.find((m) => m.id === item.materialId);
     const editor = item.editor ?? {};
     const roll = getMaterialRollDimensions(material, {

@@ -27,6 +27,8 @@ import SupplierContactsEditor, {
   type SupplierContactDraft,
 } from '../../components/admin/SupplierContactsEditor';
 import SupplierProductLinksEditor from '../../components/admin/SupplierProductLinksEditor';
+import { phoneValueFromStored } from '../../components/PhoneInput';
+import { useConfirm } from '../../components/ui';
 import { registrationStatusClass, SupplierSectionIntro } from '../../components/admin/supplierAdminUi';
 import { digitsOnlyCnpj, formatCnpj, isValidCnpj } from '../../utils/cnpj';
 import { cn } from '../../lib/utils';
@@ -93,6 +95,7 @@ export default function SupplierProfilePage() {
   const [productLinks, setProductLinks] = useState<SupplierProductLink[]>([]);
   const [sendingRequest, setSendingRequest] = useState(false);
   const [requestMsg, setRequestMsg] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+  const { confirm, dialog } = useConfirm();
 
   const applyProfile = (next: SupplierOwnProfile) => {
     setProfile(next);
@@ -127,7 +130,10 @@ export default function SupplierProfilePage() {
   const directDirty = useMemo(() => {
     if (!supplier) return false;
     const contacts = JSON.stringify(draftsToContacts(contactDrafts).map(({ city, state, whatsapp }) => [city, state, whatsapp]));
-    const saved = JSON.stringify(supplier.contacts.map(({ city, state, whatsapp }) => [city, state, whatsapp]));
+    // O salvo pode estar sem DDI (número antigo) ou sem "+": compara no mesmo formato do editor.
+    const saved = JSON.stringify(
+      supplier.contacts.map(({ city, state, whatsapp }) => [city, state, phoneValueFromStored(whatsapp).stored]),
+    );
     return (
       tradeName.trim() !== (supplier.tradeName ?? '') ||
       email.trim() !== (supplier.email ?? '') ||
@@ -197,7 +203,15 @@ export default function SupplierProfilePage() {
   };
 
   const handleCancelRequest = async () => {
-    if (!window.confirm('Cancelar a solicitação pendente?')) return;
+    const confirmed = await confirm({
+      title: 'Cancelar solicitação?',
+      description:
+        'A alteração enviada para aprovação será descartada. Se precisar, você pode enviar uma nova depois.',
+      confirmLabel: 'Cancelar solicitação',
+      cancelLabel: 'Manter solicitação',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setRequestMsg(null);
     try {
       applyProfile(await supplierPortalService.cancelChangeRequest());
@@ -451,6 +465,8 @@ export default function SupplierProfilePage() {
           administração.
         </p>
       </section>
+
+      {dialog}
     </div>
   );
 }

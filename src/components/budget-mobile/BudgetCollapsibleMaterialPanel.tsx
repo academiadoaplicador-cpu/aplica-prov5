@@ -1,15 +1,16 @@
 import type { ReactNode } from 'react';
-import { ChevronDown, Package } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { Material } from '../../types';
 import { cn } from '../../lib/utils';
-import BudgetMobileStepHeader from './BudgetMobileStepHeader';
 import type { BudgetAccent } from './budgetMobileStyles';
 
 interface BudgetCollapsibleMaterialPanelProps {
+  /** Mantido por compatibilidade (o destaque é sempre a cor da marca). */
   accent: BudgetAccent;
   step: number;
   title: string;
-  description: string;
+  description?: string;
+  /** Classes do card (visibilidade da etapa, borda, padding p-4 sm:p-5). */
   panelClassName: string;
   selectedMaterial?: Material;
   isExpanded: boolean;
@@ -18,8 +19,14 @@ interface BudgetCollapsibleMaterialPanelProps {
   children: ReactNode;
 }
 
+const stepBadgeClass =
+  'mt-0.5 grid place-items-center size-8 shrink-0 rounded-lg bg-slate-800/80 text-sm font-semibold text-slate-300 tabular-nums';
+
+/**
+ * Etapa "Material" das calculadoras. Recolhível depois que o material é escolhido
+ * (mostra marca e linha no cabeçalho); sempre aberta quando é a etapa ativa.
+ */
 export default function BudgetCollapsibleMaterialPanel({
-  accent,
   step,
   title,
   description,
@@ -30,79 +37,56 @@ export default function BudgetCollapsibleMaterialPanel({
   onToggle,
   children,
 }: BudgetCollapsibleMaterialPanelProps) {
-  const iconClass = accent === 'emerald' ? 'text-emerald-500' : 'text-indigo-500';
   const panelOpen = alwaysExpanded || isExpanded;
+  const materialSummary = selectedMaterial
+    ? [selectedMaterial.brand, selectedMaterial.line].filter(Boolean).join(' · ')
+    : null;
+  const subtitle = !panelOpen && materialSummary ? materialSummary : description;
 
-  if (alwaysExpanded) {
-    return (
-      <section className={panelClassName}>
-        <div className="lg:hidden">
-          <BudgetMobileStepHeader
-            step={step}
-            title={title}
-            description={description}
-            accent={accent}
-          />
-        </div>
-        <div className="hidden lg:flex items-center gap-3 mb-4 lg:mb-6">
-          <Package className={cn(iconClass, 'shrink-0')} size={20} />
-          <div className="min-w-0">
-            <p className="text-base lg:text-lg font-bold text-white">Escolha do material</p>
-            {selectedMaterial ? (
-              <p className="text-xs text-slate-400 truncate mt-0.5">
-                {selectedMaterial.brand} • {selectedMaterial.line}
-              </p>
-            ) : null}
-          </div>
-        </div>
-        <div className="relative z-20 space-y-4">{children}</div>
-      </section>
-    );
-  }
+  const headerText = (
+    <div className="min-w-0 flex-1">
+      <h3 className="text-[15px] font-semibold text-white leading-6">{title}</h3>
+      {subtitle && (
+        <p className={cn('text-sm mt-0.5 leading-relaxed', !panelOpen && materialSummary ? 'truncate text-slate-300' : 'text-slate-400')}>
+          {subtitle}
+        </p>
+      )}
+    </div>
+  );
+
+  // Borda do cabeçalho de ponta a ponta, como no CardHeader (o card tem p-4 sm:p-5).
+  const headerFrame = cn(
+    '-mx-4 -mt-4 px-4 pt-4 sm:-mx-5 sm:-mt-5 sm:px-5 sm:pt-5',
+    panelOpen ? 'pb-4 mb-4 border-b border-slate-800/80' : '-mb-4 pb-4 sm:-mb-5 sm:pb-5',
+  );
 
   return (
     <section className={panelClassName}>
-      {panelOpen && (
-        <div className="lg:hidden">
-          <BudgetMobileStepHeader
-            step={step}
-            title={title}
-            description={description}
-            accent={accent}
-          />
+      {alwaysExpanded ? (
+        <div className={cn(headerFrame, 'flex items-start gap-3')}>
+          <span className={stepBadgeClass}>{step}</span>
+          {headerText}
         </div>
-      )}
-
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={isExpanded}
-        className={cn(
-          'w-full flex items-center gap-3 text-left rounded-xl transition-colors hover:bg-slate-800/30 -mx-1 px-1 py-1',
-          alwaysExpanded ? 'mb-4 lg:mb-6' : isExpanded ? 'mb-4 lg:mb-6' : 'mb-0',
-        )}
-      >
-        <Package className={cn(iconClass, 'shrink-0')} size={20} />
-        <div className="flex-1 min-w-0">
-          <p className="text-base lg:text-lg font-bold text-white">Escolha do material</p>
-          {!isExpanded && selectedMaterial ? (
-            <p className="text-xs text-slate-400 truncate mt-0.5">
-              {selectedMaterial.brand} • {selectedMaterial.line}
-            </p>
-          ) : (
-            <p className="text-[10px] text-slate-500 mt-0.5">
-              {isExpanded ? 'Toque para recolher' : 'Toque para alterar o material'}
-            </p>
-          )}
-        </div>
-        <ChevronDown
-          size={20}
+      ) : (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={isExpanded}
           className={cn(
-            'text-slate-400 shrink-0 transition-transform duration-200',
-            isExpanded && 'rotate-180',
+            headerFrame,
+            'w-[calc(100%+2rem)] sm:w-[calc(100%+2.5rem)] flex items-start gap-3 text-left transition-colors hover:bg-slate-800/30',
+            'rounded-t-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-500',
+            !panelOpen && 'rounded-b-xl',
           )}
-        />
-      </button>
+        >
+          <span className={stepBadgeClass}>{step}</span>
+          {headerText}
+          <span className="mt-1 inline-flex items-center gap-1 shrink-0 text-xs font-medium text-slate-400">
+            {isExpanded ? 'Recolher' : 'Alterar'}
+            <ChevronDown size={16} className={cn('transition-transform duration-200', isExpanded && 'rotate-180')} />
+          </span>
+        </button>
+      )}
 
       {panelOpen && <div className="relative z-20 space-y-4">{children}</div>}
     </section>

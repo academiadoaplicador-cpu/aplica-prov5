@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowRight, Check } from 'lucide-react';
+import { ArrowRight, Check } from 'lucide-react';
 import { Material } from '../../types';
 import { cn, formatCurrency } from '../../lib/utils';
 import SidePanel from '../SidePanel';
-import PageButton from './PageButton';
+import Button from '../ui/Button';
+import { Alert } from '../ui/Feedback';
+import { Field, inputClass } from '../ui/Field';
 
 type AdjustMode = 'set' | 'percent' | 'add';
 
@@ -78,114 +80,135 @@ export default function MaterialBulkPricePanel({
     }
   };
 
+  const modeHint = MODES.find((option) => option.id === mode)?.hint;
+  const affix = mode === 'percent' ? { suffix: '%' } : { prefix: 'R$', suffix: '/m²' };
+
   return (
     <SidePanel
       open={open}
       onClose={onClose}
       eyebrow="Edição em massa"
-      title={`Alterar preço de ${materials.length} material(is)`}
+      title={`Alterar preço de ${materials.length} ${materials.length === 1 ? 'material' : 'materiais'}`}
       footer={
         confirming ? (
           <>
-            <PageButton variant="secondary" onClick={() => setConfirming(false)} disabled={saving}>
+            <Button variant="secondary" onClick={() => setConfirming(false)} disabled={saving}>
               Voltar
-            </PageButton>
-            <PageButton
+            </Button>
+            <Button
               variant="primary"
-              icon={<Check size={16} />}
+              icon={<Check />}
               loading={saving}
               onClick={() => void handleApply()}
             >
               Confirmar alteração
-            </PageButton>
+            </Button>
           </>
         ) : (
           <>
-            <PageButton variant="secondary" onClick={onClose}>
+            <Button variant="secondary" onClick={onClose}>
               Cancelar
-            </PageButton>
-            <PageButton
+            </Button>
+            <Button
               variant="primary"
+              iconRight={<ArrowRight />}
               disabled={!validValue || changed.length === 0}
               onClick={() => setConfirming(true)}
             >
               Revisar e aplicar
-            </PageButton>
+            </Button>
           </>
         )
       }
     >
-      <div className="space-y-5">
-        {error && (
-          <p className="rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-            {error}
-          </p>
-        )}
+      <div className="space-y-6">
+        {error && <Alert tone="danger">{error}</Alert>}
 
         {confirming ? (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 flex gap-3">
-            <AlertTriangle size={18} className="text-amber-400 shrink-0 mt-0.5" />
-            <p className="text-sm text-amber-100">
-              {changed.length} material(is) terão o preço alterado. Orçamentos já salvos não mudam;
-              os próximos orçamentos usam os novos valores. Os demais materiais do catálogo não são
-              alterados.
-            </p>
-          </div>
+          <Alert tone="warning" title={`${changed.length} ${changed.length === 1 ? 'material terá' : 'materiais terão'} o preço alterado`}>
+            Orçamentos já salvos não mudam; os próximos orçamentos usam os novos valores. Os demais
+            materiais do catálogo não são alterados.
+          </Alert>
         ) : (
-          <>
-            <div className="grid grid-cols-3 gap-2">
-              {MODES.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  onClick={() => setMode(option.id)}
-                  className={cn(
-                    'rounded-xl border px-2 py-2.5 text-xs font-semibold transition-colors',
-                    mode === option.id
-                      ? 'border-emerald-500 bg-emerald-600/10 text-emerald-300'
-                      : 'border-slate-800 bg-slate-950 text-slate-400 hover:text-white',
-                  )}
-                >
-                  {option.label}
-                </button>
-              ))}
+          <div className="space-y-4">
+            <div>
+              <p className="mb-1.5 text-sm font-medium text-slate-300">Como ajustar</p>
+              <div
+                role="radiogroup"
+                aria-label="Como ajustar"
+                className="grid grid-cols-3 gap-1 rounded-lg bg-slate-950/60 p-1 ring-1 ring-slate-800"
+              >
+                {MODES.map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === option.id}
+                    onClick={() => setMode(option.id)}
+                    className={cn(
+                      'h-9 rounded-md px-2 text-sm font-medium transition-colors',
+                      mode === option.id
+                        ? 'bg-slate-700/70 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-white',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="space-y-1">
-              <label className="text-[9px] uppercase font-mono text-slate-500">
-                {mode === 'set' ? 'Novo preço (R$/m²)' : mode === 'percent' ? 'Percentual (%)' : 'Valor (R$/m²)'}
-              </label>
-              <input
-                value={rawValue}
-                inputMode="decimal"
-                autoFocus
-                onChange={(e) => setRawValue(e.target.value)}
-                className="w-full h-10 bg-slate-950 border border-slate-800 rounded-lg px-2.5 text-base sm:text-sm font-mono text-emerald-400"
-              />
-              <span className="text-[10px] text-slate-500">
-                {MODES.find((option) => option.id === mode)?.hint}
-              </span>
-            </div>
-          </>
+            <Field
+              label={mode === 'set' ? 'Novo preço' : mode === 'percent' ? 'Percentual' : 'Valor a somar'}
+              htmlFor="bulk-price-value"
+              hint={modeHint}
+            >
+              <div className="relative">
+                {affix.prefix && (
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">
+                    {affix.prefix}
+                  </span>
+                )}
+                <input
+                  id="bulk-price-value"
+                  value={rawValue}
+                  inputMode="decimal"
+                  autoFocus
+                  placeholder={mode === 'percent' ? '10' : '0,00'}
+                  onChange={(e) => setRawValue(e.target.value)}
+                  className={cn(inputClass, 'tabular-nums pr-12', affix.prefix && 'pl-10')}
+                />
+                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-500">
+                  {affix.suffix}
+                </span>
+              </div>
+            </Field>
+          </div>
         )}
 
-        <div className="space-y-2">
-          <p className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-            Prévia ({changed.length} com alteração)
-          </p>
-          <ul className="rounded-xl border border-slate-800 divide-y divide-slate-800/80 bg-slate-950/60">
+        <section className="space-y-2">
+          <div className="flex items-baseline justify-between gap-3">
+            <h3 className="text-sm font-semibold text-slate-200">Prévia</h3>
+            <span className="text-xs text-slate-500 tabular-nums">
+              {changed.length} de {preview.length} com alteração
+            </span>
+          </div>
+          <ul className="rounded-xl border border-slate-800 divide-y divide-slate-800/70 bg-slate-950/40">
             {preview.map(({ material, newPrice }) => (
-              <li key={material.id} className="flex items-center justify-between gap-3 px-3 py-2">
+              <li key={material.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                 <div className="min-w-0">
                   <p className="text-sm text-white truncate">{material.name}</p>
-                  <p className="text-[10px] text-slate-500 truncate">
-                    {material.brand} · {material.line} · {material.type}
+                  <p className="text-xs text-slate-500 truncate">
+                    {[material.brand, material.line, material.type].filter(Boolean).join(' · ')}
                   </p>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0 font-mono text-xs tabular-nums">
-                  <span className="text-slate-500">{formatCurrency(material.pricePerM2)}</span>
+                <div className="flex items-center gap-1.5 shrink-0 text-sm tabular-nums">
+                  <span className={cn('text-slate-500', newPrice !== material.pricePerM2 && 'line-through decoration-slate-600')}>
+                    {formatCurrency(material.pricePerM2)}
+                  </span>
                   <ArrowRight size={12} className="text-slate-600" />
                   <span
                     className={cn(
+                      'font-medium',
                       newPrice > material.pricePerM2
                         ? 'text-emerald-400'
                         : newPrice < material.pricePerM2
@@ -199,7 +222,7 @@ export default function MaterialBulkPricePanel({
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       </div>
     </SidePanel>
   );

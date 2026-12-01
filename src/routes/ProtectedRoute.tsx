@@ -1,6 +1,7 @@
 import { Navigate, Outlet } from 'react-router-dom';
 import { User } from '../types';
 import { ROUTES } from './paths';
+import { FloatingThemeToggle } from '../components/ThemeToggle';
 
 /** Para onde cada papel é levado quando cai numa área que não é a dele. */
 export function homeRouteFor(user: User): string {
@@ -42,7 +43,12 @@ export function GuestRoute({ user }: { user: User | null }) {
   if (user) {
     return <Navigate to={homeRouteFor(user)} replace />;
   }
-  return <Outlet />;
+  return (
+    <>
+      <Outlet />
+      <FloatingThemeToggle />
+    </>
+  );
 }
 
 /** Área do cliente final. */
@@ -61,5 +67,10 @@ export function ClientGuestRoute({ user }: { user: User | null }) {
   if (user) {
     return <Navigate to={homeRouteFor(user)} replace />;
   }
-  return <Outlet />;
+  return (
+    <>
+      <Outlet />
+      <FloatingThemeToggle />
+    </>
+  );
 }

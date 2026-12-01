@@ -1,6 +1,10 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import {
   X,
+  ArrowLeft,
+  Building2,
+  ChevronDown,
+  Eye,
   ChevronLeft,
   ChevronRight,
   Car,
@@ -14,6 +18,7 @@ import {
   Calendar,
   Hash,
   CreditCard,
+  Wrench,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Budget, Material, Vehicle } from '../types';
@@ -23,6 +28,7 @@ import SupplierWhatsAppButton from './SupplierWhatsAppButton';
 import { getMaterialProductLine } from '../utils/materialSelection';
 import { getBudgetPieceNames } from '../utils/vehiclePartsUtils';
 import { getBudgetLineItems } from '../utils/budgetLineItems';
+import { Badge, Button, SectionLabel, budgetStatusTone, inputClass, labelClass, toneClasses } from './ui';
 import { formatPaymentMethods, hasPaymentTerms } from '../constants/paymentMethods';
 
 interface BudgetDetailDrawerProps {
@@ -39,7 +45,7 @@ interface BudgetDetailDrawerProps {
   totalCount: number;
   onStatusChange: (status: Budget['status']) => void;
   onDelete: () => void;
-  onGeneratePDF: () => void;
+  onGeneratePDF: () => void | Promise<void>;
   /** Modo somente leitura (painel admin — orçamento de outro usuário) */
   readOnly?: boolean;
   officeLabel?: string;
@@ -82,6 +88,7 @@ export default function BudgetDetailDrawer({
   const metersByMaterial = Array.from(
     lineItems
       .reduce((acc, item) => {
+        if (!item.materialId) return acc; // item só de serviço
         acc.set(item.materialId, (acc.get(item.materialId) ?? 0) + (Number(item.totalMaterialMeters) || 0));
         return acc;
       }, new Map<string, number>())
@@ -91,6 +98,35 @@ export default function BudgetDetailDrawer({
     !multi && budget?.type === 'Automotivo' && vehicleQty > 1
       ? `${projectLabel} · ${vehicleQty} veículos`
       : projectLabel;
+
+  const statusTone = budget ? budgetStatusTone(budget.status) : 'neutral';
+  const profitClass =
+    budget && budget.profit > 0
+      ? 'text-emerald-400'
+      : budget && budget.profit < 0
+        ? 'text-red-400'
+        : 'text-slate-300';
+
+  const asideRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Fecha com Esc — mas não quando outro modal (ex.: confirmação) está aberto por cima,
+  // nem quando o Esc já foi tratado por um campo/atalho.
+  const isVisible = open && !!budget;
+  useEffect(() => {
+    if (!isVisible) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      const otherModalOpen = Array.from(
+        document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]'),
+      ).some((el) => el !== asideRef.current && !asideRef.current?.contains(el));
+      if (otherModalOpen) return;
+      onCloseRef.current();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isVisible]);
 
   return (
     <AnimatePresence>
@@ -103,204 +139,219 @@ export default function BudgetDetailDrawer({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-sm"
+            className="scrim fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-sm"
           />
 
           <motion.aside
+            ref={asideRef}
             role="dialog"
             aria-modal="true"
             aria-label="Detalhes do orçamento"
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
-            transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-            className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col"
+            transition={{ type: 'spring', damping: 30, stiffness: 320 }}
+            className="fixed inset-y-0 right-0 z-50 w-full sm:max-w-md bg-slate-900 sm:border-l border-slate-800 shadow-(--shadow-pop) flex flex-col"
           >
-            {/* Header */}
-            <div className="shrink-0 p-5 border-b border-slate-800 space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[10px] font-mono uppercase tracking-widest text-indigo-400 mb-1">
-                    Orçamento #{formatBudgetRef(budget.id)}
-                  </p>
-                  <h3 className="text-lg font-bold text-white truncate">{budget.customerName}</h3>
-                  {officeLabel && (
-                    <p className="text-[10px] font-mono text-amber-400/90 truncate mt-0.5">
-                      {officeLabel}
-                    </p>
-                  )}
-                  <p className="text-xs text-slate-500 italic truncate mt-0.5">{displayProjectLabel}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
-                  aria-label="Voltar para a lista"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="text-xs font-bold text-slate-400 hover:text-white transition-colors"
-                >
-                  ← Voltar à lista
-                </button>
+            {/* Cabeçalho */}
+            <div className="shrink-0 border-b border-slate-800">
+              <div className="flex items-center justify-between gap-2 px-3 sm:px-4 h-14 border-b border-slate-800/80">
+                <Button variant="ghost" size="sm" icon={<ArrowLeft />} onClick={onClose} className="h-10 sm:h-8">
+                  Voltar à lista
+                </Button>
                 <div className="flex items-center gap-1">
-                  <span className="text-[10px] font-mono text-slate-500 mr-2">
-                    {currentIndex + 1} / {totalCount}
+                  <span className="text-xs text-slate-500 tabular-nums mr-1.5">
+                    {currentIndex + 1} de {totalCount}
                   </span>
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
                     disabled={!hasPrevious}
                     onClick={onPrevious}
-                    className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                     aria-label="Orçamento anterior"
+                    className="max-sm:size-10"
                   >
-                    <ChevronLeft size={18} />
-                  </button>
-                  <button
-                    type="button"
+                    <ChevronLeft />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
                     disabled={!hasNext}
                     onClick={onNext}
-                    className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
                     aria-label="Próximo orçamento"
+                    className="max-sm:size-10"
                   >
-                    <ChevronRight size={18} />
-                  </button>
+                    <ChevronRight />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={onClose}
+                    aria-label="Fechar"
+                    className="max-sm:size-10 ml-1"
+                  >
+                    <X />
+                  </Button>
                 </div>
+              </div>
+
+              <div className="px-5 pt-4 pb-5 space-y-1">
+                <p className="text-xs text-slate-500">
+                  Orçamento <span className="font-mono text-slate-400">#{formatBudgetRef(budget.id)}</span>
+                </p>
+                <h3 className="text-lg font-semibold text-white leading-snug break-words">{budget.customerName}</h3>
+                <p className="text-sm text-slate-400 break-words">{displayProjectLabel}</p>
+                {officeLabel && (
+                  <div className="pt-1.5">
+                    <Badge icon={<Building2 />}>{officeLabel}</Badge>
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Body */}
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
-              <DetailRow icon={<Calendar size={14} />} label="Data">
-                {new Date(budget.date).toLocaleDateString('pt-BR', {
-                  day: '2-digit',
-                  month: 'long',
-                  year: 'numeric',
-                })}
-              </DetailRow>
-
-              <DetailRow icon={<User size={14} />} label="Cliente">
-                {budget.customerName}
-              </DetailRow>
-
-              <DetailRow
-                icon={budget.type === 'Automotivo' ? <Car size={14} /> : <Home size={14} />}
-                label={budget.type === 'Automotivo' ? 'Veículo' : 'Projeto'}
-              >
-                {displayProjectLabel}
-              </DetailRow>
-
-              {!multi && budget.type === 'Automotivo' && vehicleQty > 1 && (
-                <DetailRow icon={<Car size={14} />} label="Quantidade">
-                  {vehicleQty} veículos idênticos
-                </DetailRow>
-              )}
-
-              <DetailRow icon={<Hash size={14} />} label="Tipo">
-                {budget.subType ? `${budget.type} · ${budget.subType}` : budget.type}
-              </DetailRow>
-
-              {budget.description?.trim() && (
-                <div className="space-y-1.5">
-                  <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-                    Descrição / Observações
-                  </span>
-                  <p className="text-xs text-slate-300 bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2.5 whitespace-pre-wrap">
-                    {budget.description}
+            {/* Conteúdo */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-6">
+              {/* Valor e status */}
+              <section className="rounded-xl border border-slate-800 bg-slate-950/40 p-4 space-y-4">
+                <div>
+                  <p className="text-sm text-slate-400">Valor total</p>
+                  <p className="mt-1 text-3xl font-semibold tracking-tight text-white tabular-nums">
+                    {formatCurrency(budget.totalPrice)}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-400">
+                    Lucro estimado{' '}
+                    <span className={cn('font-medium tabular-nums', profitClass)}>{formatCurrency(budget.profit)}</span>
                   </p>
                 </div>
+
+                <div>
+                  <p className={labelClass} id="budget-status-label">
+                    Status
+                  </p>
+                  {readOnly ? (
+                    <Badge tone={statusTone} dot size="md">
+                      {budget.status}
+                    </Badge>
+                  ) : (
+                    <div className="relative">
+                      <span
+                        className={cn(
+                          'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 size-2 rounded-full',
+                          toneClasses[statusTone].dot,
+                        )}
+                      />
+                      <select
+                        value={budget.status}
+                        aria-labelledby="budget-status-label"
+                        onChange={(e) => onStatusChange(e.target.value as Budget['status'])}
+                        className={cn(inputClass, 'appearance-none pl-8 pr-9 cursor-pointer font-medium')}
+                      >
+                        <option value="Proposta aguardando aceite">Proposta aguardando aceite</option>
+                        <option value="Pendente">Pendente</option>
+                        <option value="Aprovado">Aprovado</option>
+                        <option value="Finalizado">Finalizado</option>
+                        <option value="Cancelado">Cancelado</option>
+                      </select>
+                      <ChevronDown
+                        size={16}
+                        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-500"
+                      />
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Dados */}
+              <section>
+                <SectionLabel>Dados do orçamento</SectionLabel>
+                <dl className="rounded-xl border border-slate-800 divide-y divide-slate-800/80">
+                  <DetailRow icon={<Calendar />} label="Data">
+                    {new Date(budget.date).toLocaleDateString('pt-BR', {
+                      day: '2-digit',
+                      month: 'long',
+                      year: 'numeric',
+                    })}
+                  </DetailRow>
+                  <DetailRow icon={<User />} label="Cliente">
+                    {budget.customerName}
+                  </DetailRow>
+                  <DetailRow
+                    icon={budget.type === 'Automotivo' ? <Car /> : <Home />}
+                    label={budget.type === 'Automotivo' ? 'Veículo' : 'Projeto'}
+                  >
+                    {displayProjectLabel}
+                  </DetailRow>
+                  {!multi && budget.type === 'Automotivo' && vehicleQty > 1 && (
+                    <DetailRow icon={<Car />} label="Quantidade">
+                      {vehicleQty} veículos idênticos
+                    </DetailRow>
+                  )}
+                  <DetailRow icon={<Hash />} label="Tipo">
+                    {budget.subType ? `${budget.type} · ${budget.subType}` : budget.type}
+                  </DetailRow>
+                </dl>
+              </section>
+
+              {budget.description?.trim() && (
+                <section>
+                  <SectionLabel>Descrição e observações</SectionLabel>
+                  <p className="text-sm text-slate-300 leading-relaxed bg-slate-950/40 border border-slate-800 rounded-xl px-4 py-3 whitespace-pre-wrap break-words">
+                    {budget.description}
+                  </p>
+                </section>
               )}
 
-              <div className="space-y-2">
-                <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-                  Status
-                </span>
-                {readOnly ? (
-                  <p
-                    className={cn(
-                      'text-xs font-mono font-bold uppercase py-2 px-3 rounded-xl bg-slate-950 border',
-                      budget.status === 'Finalizado'
-                        ? 'text-emerald-400 border-emerald-500/30'
-                        : budget.status === 'Pendente'
-                          ? 'text-amber-400 border-amber-500/30'
-                          : budget.status === 'Cancelado'
-                            ? 'text-red-400 border-red-500/30'
-                            : 'text-indigo-400 border-indigo-500/30',
-                    )}
-                  >
-                    {budget.status}
-                  </p>
-                ) : (
-                  <select
-                    value={budget.status}
-                    onChange={(e) => onStatusChange(e.target.value as Budget['status'])}
-                    className={cn(
-                      'w-full text-xs font-mono font-bold uppercase py-2 px-3 rounded-xl bg-slate-950 border focus:outline-none focus:ring-1',
-                      budget.status === 'Finalizado'
-                        ? 'text-emerald-400 border-emerald-500/30'
-                        : budget.status === 'Pendente'
-                          ? 'text-amber-400 border-amber-500/30'
-                          : budget.status === 'Cancelado'
-                            ? 'text-red-400 border-red-500/30'
-                            : 'text-indigo-400 border-indigo-500/30',
-                    )}
-                  >
-                    <option value="Proposta aguardando aceite">
-                      Proposta aguardando aceite
-                    </option>
-                    <option value="Pendente">Pendente</option>
-                    <option value="Aprovado">Aprovado</option>
-                    <option value="Finalizado">Finalizado</option>
-                    <option value="Cancelado">Cancelado</option>
-                  </select>
-                )}
-              </div>
-
               {material && (
-                <section className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-2">
-                  <div className="flex items-center gap-2 text-indigo-400">
-                    <Package size={16} />
-                    <span className="text-[10px] font-mono uppercase tracking-widest">
-                      Material
+                <section>
+                  <SectionLabel>Material</SectionLabel>
+                  <div className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+                    <span className="grid place-items-center size-8 shrink-0 rounded-lg bg-slate-800/80 text-slate-300 [&_svg]:size-4">
+                      <Package />
                     </span>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm font-medium text-white">{material.name}</p>
+                      <p className="text-sm text-slate-400">
+                        {material.brand} · {material.type} · Linha {material.line}
+                      </p>
+                      <p className="text-sm text-slate-400">{material.colorTexture}</p>
+                      {budget.customPricePerM2 != null && (
+                        <div className="pt-1.5">
+                          <Badge tone="warning">
+                            Preço customizado: {formatCurrency(budget.customPricePerM2)}/m²
+                          </Badge>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-sm font-bold text-white">{material.name}</p>
-                  <p className="text-xs text-slate-500">
-                    {material.brand} · {material.type} · Linha {material.line}
-                  </p>
-                  <p className="text-xs text-slate-400">{material.colorTexture}</p>
-                  {budget.customPricePerM2 != null && (
-                    <p className="text-[10px] text-amber-400 font-mono">
-                      Preço customizado: {formatCurrency(budget.customPricePerM2)}/m²
-                    </p>
-                  )}
+                </section>
+              )}
+
+              {!multi && !budget.materialId && (
+                <section>
+                  <SectionLabel>Material</SectionLabel>
+                  <div className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/40 p-4">
+                    <span className="grid place-items-center size-8 shrink-0 rounded-lg bg-slate-800/80 text-slate-300 [&_svg]:size-4">
+                      <Wrench />
+                    </span>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm font-medium text-white">Só serviço</p>
+                      <p className="text-sm text-slate-400">Material não incluso neste orçamento.</p>
+                    </div>
+                  </div>
                 </section>
               )}
 
               {multi && (
-                <section className="space-y-2">
-                  <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-                    Itens ({lineItems.length})
-                  </span>
-                  <ul className="space-y-2">
+                <section>
+                  <SectionLabel>Itens ({lineItems.length})</SectionLabel>
+                  <ul className="rounded-xl border border-slate-800 divide-y divide-slate-800/80">
                     {lineItems.map((item, index) => {
                       const itemMaterial = materials.find((m) => m.id === item.materialId);
                       return (
-                        <li
-                          key={item.id}
-                          className="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-1"
-                        >
+                        <li key={item.id} className="px-4 py-3 space-y-1">
                           <div className="flex items-start justify-between gap-3">
-                            <p className="text-sm font-bold text-white min-w-0 break-words">
-                              <span className="text-slate-600 font-mono text-xs mr-1.5">
-                                {index + 1}.
-                              </span>
+                            <p className="text-sm font-medium text-white min-w-0 break-words">
+                              <span className="text-slate-500 tabular-nums mr-1.5">{index + 1}.</span>
                               {item.label}
                               {(item.vehicleQuantity ?? 1) > 1 && (
                                 <span className="text-slate-400 font-normal">
@@ -309,16 +360,18 @@ export default function BudgetDetailDrawer({
                                 </span>
                               )}
                             </p>
-                            <p className="text-sm font-mono font-bold text-white shrink-0">
+                            <p className="text-sm font-semibold text-white tabular-nums shrink-0">
                               {formatCurrency(item.totalPrice)}
                             </p>
                           </div>
                           <p className="text-xs text-slate-400 break-words">
-                            {itemMaterial
-                              ? `${itemMaterial.brand} · ${itemMaterial.line} · ${itemMaterial.colorTexture}`
-                              : 'Material não encontrado no catálogo'}
+                            {!item.materialId
+                              ? 'Só serviço (sem material)'
+                              : itemMaterial
+                                ? `${itemMaterial.brand} · ${itemMaterial.line} · ${itemMaterial.colorTexture}`
+                                : 'Material não encontrado no catálogo'}
                           </p>
-                          <p className="text-[11px] text-slate-500 font-mono">
+                          <p className="text-xs text-slate-500 tabular-nums">
                             {item.totalMaterialM2.toFixed(2)} m² · {item.totalHours.toFixed(1)} h ·{' '}
                             {item.items.length} peça{item.items.length !== 1 ? 's' : ''}
                           </p>
@@ -330,14 +383,12 @@ export default function BudgetDetailDrawer({
               )}
 
               {pieceNames.length > 0 && (
-                <section className="space-y-2">
-                  <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-                    Peças ({pieceNames.length})
-                  </span>
-                  <ul className="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-1.5 max-h-40 overflow-y-auto">
+                <section>
+                  <SectionLabel>Peças ({pieceNames.length})</SectionLabel>
+                  <ul className="rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3 space-y-1.5 max-h-44 overflow-y-auto">
                     {pieceNames.map((name) => (
-                      <li key={name} className="text-xs text-slate-300 flex items-center gap-2">
-                        <span className="w-1 h-1 rounded-full bg-indigo-500 shrink-0" />
+                      <li key={name} className="text-sm text-slate-300 flex items-center gap-2.5">
+                        <span className="size-1 rounded-full bg-slate-500 shrink-0" />
                         {name}
                       </li>
                     ))}
@@ -346,19 +397,17 @@ export default function BudgetDetailDrawer({
               )}
 
               {metersByMaterial.length > 1 && (
-                <section className="space-y-2">
-                  <span className="text-[10px] font-mono uppercase tracking-widest text-slate-500">
-                    Consumo linear por material
-                  </span>
-                  <ul className="bg-slate-950/60 border border-slate-800 rounded-xl p-3 space-y-1.5">
+                <section>
+                  <SectionLabel>Consumo linear por material</SectionLabel>
+                  <ul className="rounded-xl border border-slate-800 divide-y divide-slate-800/80">
                     {metersByMaterial.map(([materialId, meters]) => {
                       const m = materials.find((entry) => entry.id === materialId);
                       return (
-                        <li key={materialId} className="flex items-center justify-between gap-3 text-xs">
+                        <li key={materialId} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
                           <span className="text-slate-300 truncate">
                             {m ? `${m.brand} · ${m.line} · ${m.colorTexture}` : 'Material não encontrado'}
                           </span>
-                          <span className="font-mono text-white shrink-0">{meters.toFixed(2)} m</span>
+                          <span className="text-white tabular-nums shrink-0">{meters.toFixed(2)} m</span>
                         </li>
                       );
                     })}
@@ -366,68 +415,68 @@ export default function BudgetDetailDrawer({
                 </section>
               )}
 
-              <section className="grid grid-cols-2 gap-3">
-                {metersByMaterial.length <= 1 && (
+              <section>
+                <SectionLabel>Consumo e custos</SectionLabel>
+                <div className="grid grid-cols-2 gap-3">
+                  {metersByMaterial.length <= 1 && (
+                    <MetricCard
+                      icon={<Ruler />}
+                      label="Consumo linear"
+                      value={`${budget.totalMaterialMeters.toFixed(2)} m`}
+                    />
+                  )}
                   <MetricCard
-                    icon={<Ruler size={14} />}
-                    label="Consumo linear"
-                    value={`${budget.totalMaterialMeters.toFixed(2)} m`}
+                    icon={<Layers />}
+                    label="Área"
+                    value={
+                      budget.totalMaterialM2
+                        ? `${budget.totalMaterialM2.toFixed(2)} m²`
+                        : '—'
+                    }
                   />
-                )}
-                <MetricCard
-                  icon={<Layers size={14} />}
-                  label="Área"
-                  value={
-                    budget.totalMaterialM2
-                      ? `${budget.totalMaterialM2.toFixed(2)} m²`
-                      : '—'
-                  }
-                />
-                <MetricCard
-                  icon={<Clock size={14} />}
-                  label="Mão de obra"
-                  value={`${budget.totalHours.toFixed(1)} h`}
-                />
-                <MetricCard
-                  icon={<Package size={14} />}
-                  label="Custo base"
-                  value={formatCurrency(budget.totalCost)}
-                />
-              </section>
-
-              <section className="bg-indigo-600/10 border border-indigo-500/20 rounded-xl p-4 text-center space-y-1">
-                <p className="text-[10px] font-mono uppercase tracking-widest text-indigo-400">
-                  Investimento total
-                </p>
-                <p className="text-3xl font-black text-white tracking-tight">
-                  {formatCurrency(budget.totalPrice)}
-                </p>
-                <p className="text-xs text-indigo-400/80 font-mono">
-                  Lucro estimado: {formatCurrency(budget.profit)}
-                </p>
+                  <MetricCard
+                    icon={<Clock />}
+                    label="Mão de obra"
+                    value={`${budget.totalHours.toFixed(1)} h`}
+                  />
+                  <MetricCard
+                    icon={<Package />}
+                    label="Custo base"
+                    value={formatCurrency(budget.totalCost)}
+                  />
+                </div>
               </section>
 
               {hasPaymentTerms(budget.paymentTerms) && (
-                <section className="flex items-start gap-2 text-xs text-slate-400 bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-                  <CreditCard size={14} className="text-emerald-400 shrink-0 mt-0.5" />
-                  <div className="space-y-1 min-w-0">
-                    {budget.paymentTerms.methods.length > 0 && (
-                      <p>
-                        <span className="text-slate-500">Pagamento: </span>
-                        {formatPaymentMethods(budget.paymentTerms, budget.totalPrice)}
-                      </p>
-                    )}
-                    {budget.paymentTerms.notes.trim() && (
-                      <p className="whitespace-pre-line break-words">{budget.paymentTerms.notes.trim()}</p>
-                    )}
+                <section>
+                  <SectionLabel>Condições de pagamento</SectionLabel>
+                  <div className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-3 text-sm text-slate-300">
+                    <CreditCard size={16} className="text-slate-400 shrink-0 mt-0.5" />
+                    <div className="space-y-1 min-w-0">
+                      {budget.paymentTerms.methods.length > 0 && (
+                        <p>{formatPaymentMethods(budget.paymentTerms, budget.totalPrice)}</p>
+                      )}
+                      {budget.paymentTerms.notes.trim() && (
+                        <p className="text-slate-400 whitespace-pre-line break-words">
+                          {budget.paymentTerms.notes.trim()}
+                        </p>
+                      )}
+                    </div>
                   </div>
                 </section>
               )}
             </div>
 
-            {/* Footer actions */}
+            {/* Ações */}
             {!readOnly && (
-              <div className="shrink-0 p-5 border-t border-slate-800 space-y-2">
+              <div className="shrink-0 px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-slate-800 bg-slate-900 space-y-2">
+                <GeneratePdfButton
+                  onGenerate={async () => {
+                    await onGeneratePDF();
+                  }}
+                  label="Gerar PDF do orçamento"
+                  size="sm"
+                />
                 {material && (
                   <SupplierWhatsAppButton
                     brand={material.brand}
@@ -443,25 +492,22 @@ export default function BudgetDetailDrawer({
                     }}
                   />
                 )}
-                <GeneratePdfButton
-                  onGenerate={onGeneratePDF}
-                  label="Gerar PDF"
-                  size="sm"
-                />
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  icon={<Trash2 />}
                   onClick={onDelete}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 text-red-400 hover:bg-red-500/10 rounded-xl text-xs font-bold transition-colors"
+                  fullWidth
+                  className="text-red-400 hover:text-red-300 hover:bg-red-500/10"
                 >
-                  <Trash2 size={16} />
                   Excluir orçamento
-                </button>
+                </Button>
               </div>
             )}
             {readOnly && (
-              <div className="shrink-0 p-5 border-t border-slate-800">
-                <p className="text-[10px] text-center text-slate-500 font-mono uppercase">
-                  Visualização administrativa (somente leitura)
+              <div className="shrink-0 px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-slate-800">
+                <p className="flex items-center justify-center gap-2 text-xs text-slate-500">
+                  <Eye size={14} />
+                  Visualização administrativa, somente leitura
                 </p>
               </div>
             )}
@@ -482,14 +528,12 @@ function DetailRow({
   children: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-3">
-      <div className="w-8 h-8 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-center text-slate-500 shrink-0">
+    <div className="flex items-start gap-3 px-4 py-3">
+      <span className="mt-0.5 text-slate-500 shrink-0 [&_svg]:size-4" aria-hidden>
         {icon}
-      </div>
-      <div className="min-w-0">
-        <p className="text-[10px] font-mono uppercase tracking-widest text-slate-500">{label}</p>
-        <p className="text-sm text-white mt-0.5">{children}</p>
-      </div>
+      </span>
+      <dt className="w-24 shrink-0 text-sm text-slate-400">{label}</dt>
+      <dd className="min-w-0 flex-1 text-sm text-white break-words">{children}</dd>
     </div>
   );
 }
@@ -504,10 +548,12 @@ function MetricCard({
   value: string;
 }) {
   return (
-    <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-3">
-      <div className="flex items-center gap-1.5 text-slate-500 mb-1">{icon}</div>
-      <p className="text-[9px] font-mono uppercase text-slate-500">{label}</p>
-      <p className="text-sm font-bold text-white font-mono mt-0.5">{value}</p>
+    <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-3.5">
+      <div className="flex items-center gap-1.5 text-slate-400 [&_svg]:size-3.5">
+        {icon}
+        <p className="text-xs">{label}</p>
+      </div>
+      <p className="mt-1.5 text-base font-semibold text-white tabular-nums">{value}</p>
     </div>
   );
 }

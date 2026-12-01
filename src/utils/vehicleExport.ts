@@ -34,7 +34,7 @@ export function vehiclesToExportRows(vehicles: Vehicle[]): unknown[][] {
 
 export function downloadVehiclesCatalog(vehicles: Vehicle[], filename?: string): void {
   const date = new Date().toISOString().slice(0, 10);
-  const rows = [VEHICLE_EXPORT_HEADERS, ...vehiclesToExportRows(vehicles)];
+  const rows: unknown[][] = [[...VEHICLE_EXPORT_HEADERS], ...vehiclesToExportRows(vehicles)];
   const sheet = XLSX.utils.aoa_to_sheet(rows);
   sheet['!cols'] = [14, 18, 8, 32, 12, 12].map((wch) => ({ wch }));
 

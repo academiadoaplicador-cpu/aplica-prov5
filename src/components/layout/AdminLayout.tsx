@@ -1,34 +1,69 @@
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import {
-  Users,
-  UserRound,
-  LayoutDashboard,
-  FileText,
-  Package,
-  Car,
-  Refrigerator,
-  Truck,
-  Megaphone,
-  Tag,
-} from 'lucide-react';
+import { Users, UserRound, LayoutDashboard, FileText, Truck, Megaphone, Tag, type LucideIcon } from 'lucide-react';
 import { ROUTES } from '../../routes/paths';
 import { cn } from '../../lib/utils';
+import PageHeader from '../ui/PageHeader';
 
-const adminNav = [
-  { to: ROUTES.admin.home, label: 'Início', icon: LayoutDashboard, end: true },
-  { to: ROUTES.admin.users, label: 'Usuários', icon: Users, end: false },
-  { to: ROUTES.admin.clients, label: 'Clientes', icon: UserRound, end: false },
-  { to: ROUTES.admin.budgets, label: 'Orçamentos', icon: FileText, end: false },
-  { to: ROUTES.admin.pricing, label: 'Tabela de preço', icon: Tag, end: false },
-  { to: ROUTES.admin.suppliers, label: 'Fornecedores', icon: Truck, end: false },
-  { to: ROUTES.admin.promotions, label: 'Promoções', icon: Megaphone, end: false },
-] as const;
-
-const catalogLinks = [
-  { to: ROUTES.catalog, label: 'Catálogo', icon: Package },
-  { to: ROUTES.vehiclesBase, label: 'Veículos', icon: Car },
-  { to: ROUTES.appliancesBase, label: 'Eletros', icon: Refrigerator },
-] as const;
+const adminNav: {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  end: boolean;
+  title: string;
+  description?: string;
+}[] = [
+  {
+    to: ROUTES.admin.home,
+    label: 'Visão geral',
+    icon: LayoutDashboard,
+    end: true,
+    title: 'Painel administrativo',
+  },
+  {
+    to: ROUTES.admin.users,
+    label: 'Usuários',
+    icon: Users,
+    end: false,
+    title: 'Usuários',
+  },
+  {
+    to: ROUTES.admin.clients,
+    label: 'Clientes',
+    icon: UserRound,
+    end: false,
+    title: 'Clientes',
+    description: 'Clientes finais que pedem serviços pelo marketplace.',
+  },
+  {
+    to: ROUTES.admin.budgets,
+    label: 'Orçamentos',
+    icon: FileText,
+    end: false,
+    title: 'Orçamentos',
+  },
+  {
+    to: ROUTES.admin.pricing,
+    label: 'Tabela de preço',
+    icon: Tag,
+    end: false,
+    title: 'Tabela de preço',
+  },
+  {
+    to: ROUTES.admin.suppliers,
+    label: 'Fornecedores',
+    icon: Truck,
+    end: false,
+    title: 'Fornecedores',
+  },
+  {
+    to: ROUTES.admin.promotions,
+    label: 'Promoções',
+    icon: Megaphone,
+    end: false,
+    title: 'Promoções',
+    description: 'Avisos e campanhas exibidos aos aplicadores ao entrar no sistema.',
+  },
+];
 
 export default function AdminLayout() {
   const location = useLocation();
@@ -38,24 +73,21 @@ export default function AdminLayout() {
     return <Outlet />;
   }
 
+  const path = location.pathname.replace(/\/+$/, '') || '/';
+  const current =
+    adminNav.find((item) => (item.end ? path === item.to : path === item.to || path.startsWith(`${item.to}/`))) ??
+    adminNav[0];
+  // Em telas internas (detalhe, cadastro) a própria página traz o título.
+  const isSectionRoot = path === current.to;
+
   return (
-    <div className="space-y-6 w-full pb-20">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-[10px] font-mono uppercase tracking-widest text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded-full">
-              Admin
-            </span>
-          </div>
-          <h2 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
-            Painel Administrativo
-          </h2>
-          <p className="text-slate-400 mt-1 text-sm">Gestão da rede de aplicadores</p>
-        </div>
-      </div>
+    <div className="space-y-6 w-full pb-8">
+      {isSectionRoot && (
+        <PageHeader eyebrow="Administração" title={current.title} description={current.description} />
+      )}
 
       <nav
-        className="flex gap-1 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-none"
+        className="flex items-center gap-1 overflow-x-auto scrollbar-none border-b border-slate-800 -mx-4 px-4 sm:mx-0 sm:px-0"
         aria-label="Navegação administrativa"
       >
         {adminNav.map(({ to, label, icon: Icon, end }) => (
@@ -65,33 +97,18 @@ export default function AdminLayout() {
             end={end}
             className={({ isActive }) =>
               cn(
-                'flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors shrink-0',
-                isActive
-                  ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/80 border border-transparent',
+                'relative flex items-center gap-2 h-11 px-3 text-sm font-medium whitespace-nowrap transition-colors shrink-0',
+                isActive ? 'text-white' : 'text-slate-400 hover:text-slate-200',
               )
             }
           >
-            <Icon size={16} className="shrink-0" />
-            {label}
-          </NavLink>
-        ))}
-        <span className="w-px h-8 bg-slate-800 shrink-0 self-center mx-1" />
-        {catalogLinks.map(({ to, label, icon: Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            className={({ isActive }) =>
-              cn(
-                'flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors shrink-0',
-                isActive
-                  ? 'bg-slate-800 text-white border border-slate-700'
-                  : 'text-slate-500 hover:text-slate-300 hover:bg-slate-800/50 border border-transparent',
-              )
-            }
-          >
-            <Icon size={16} className="shrink-0" />
-            {label}
+            {({ isActive }) => (
+              <>
+                <Icon size={16} className={cn('shrink-0', isActive ? 'text-brand-400' : 'text-slate-500')} />
+                {label}
+                {isActive && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-brand-500" />}
+              </>
+            )}
           </NavLink>
         ))}
       </nav>

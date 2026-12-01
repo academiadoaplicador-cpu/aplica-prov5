@@ -1,7 +1,8 @@
-import { MapPin, X } from 'lucide-react';
+import { ChevronRight, MapPin, X } from 'lucide-react';
 import { Supplier, SupplierContact } from '../types';
 import { formatContactLocation } from '../constants/brazilianStates';
 import { cn } from '../lib/utils';
+import { dialogPanelClass, overlayClass } from './ui';
 
 interface SupplierContactPickerModalProps {
   supplier: Supplier;
@@ -31,59 +32,58 @@ export default function SupplierContactPickerModal({
 
   return (
     <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4">
-      <button
-        type="button"
-        aria-label="Fechar"
-        className="absolute inset-0 bg-slate-950/75 backdrop-blur-sm"
-        onClick={onClose}
-      />
+      <button type="button" aria-label="Fechar" className={cn(overlayClass, 'z-auto absolute')} onClick={onClose} />
 
-      <div className="relative w-full sm:max-w-md bg-slate-900 border border-slate-800 rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[min(85dvh,560px)] flex flex-col">
-        <div className="flex items-start justify-between gap-3 p-4 border-b border-slate-800">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="supplier-picker-title"
+        className={cn(dialogPanelClass, 'sm:max-w-md max-h-[min(85dvh,560px)] flex flex-col')}
+      >
+        <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-4 border-b border-slate-800">
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-white truncate">{supplier.legalName}</p>
-            <p className="text-[10px] text-slate-500 mt-1">Escolha o contato por região</p>
+            <h2 id="supplier-picker-title" className="text-base font-semibold text-white truncate">
+              {supplier.legalName}
+            </h2>
+            <p className="mt-1 text-sm text-slate-400">Escolha o contato da sua região para abrir o WhatsApp.</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors shrink-0"
+            aria-label="Fechar"
+            className="-mr-1.5 -mt-1 grid place-items-center size-10 sm:size-8 shrink-0 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
           >
-            <X size={16} />
+            <X size={18} />
           </button>
         </div>
 
-        <div className="overflow-y-auto p-3 space-y-4">
+        <div className="overflow-y-auto px-5 py-4 space-y-5 pb-[max(1rem,env(safe-area-inset-bottom))]">
           {groups.map(([state, contacts]) => (
             <div key={state}>
-              <p className="text-[10px] font-mono uppercase tracking-widest text-slate-500 px-1 mb-2">
-                {state === 'NA' ? 'Região não informada' : state}
-              </p>
-              <div className="space-y-2">
+              <h3 className="text-sm font-semibold text-slate-200 mb-2">
+                {state === 'NA' || state === '—' ? 'Região não informada' : state}
+              </h3>
+              <ul className="space-y-2">
                 {contacts.map((contact) => (
-                  <button
-                    key={contact.id}
-                    type="button"
-                    onClick={() => onSelect(contact)}
-                    className={cn(
-                      'w-full flex items-center gap-3 px-4 py-3 rounded-xl border text-left transition-colors',
-                      'bg-slate-950/60 border-slate-800 hover:border-emerald-500/40 hover:bg-emerald-500/5',
-                    )}
-                  >
-                    <span className="flex items-center justify-center w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-400 shrink-0">
-                      <MapPin size={16} />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium text-white truncate">
-                        {formatContactLocation(contact.city, contact.state)}
+                  <li key={contact.id}>
+                    <button
+                      type="button"
+                      onClick={() => onSelect(contact)}
+                      className="group w-full flex items-center gap-3 px-3 py-3 rounded-lg border border-slate-800 bg-slate-950/60 text-left transition-colors hover:border-slate-700 hover:bg-slate-800/50 focus-visible:outline-2 focus-visible:outline-brand-500"
+                    >
+                      <span className="grid place-items-center size-9 shrink-0 rounded-lg bg-slate-800/80 text-slate-300">
+                        <MapPin size={16} />
                       </span>
-                      <span className="block text-xs text-slate-500 font-mono mt-0.5">
-                        WhatsApp disponível
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium text-white truncate">
+                          {formatContactLocation(contact.city, contact.state)}
+                        </span>
                       </span>
-                    </span>
-                  </button>
+                      <ChevronRight size={16} className="shrink-0 text-slate-600 group-hover:text-slate-300" />
+                    </button>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </div>
           ))}
         </div>
