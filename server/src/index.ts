@@ -21,6 +21,7 @@ import { ensureDatabase, pool, waitForDb } from './db.js';
 import { isValidEmail, normalizeEmail } from './email.js';
 import { getHealthReport, handleHealthRequest, renderStatusPageHtml } from './healthStatus.js';
 import { runMigrations } from './migrate.js';
+import { createPasswordResetRouter } from './passwordReset.js';
 import {
   clearFailedLogins,
   isAccountLocked,
@@ -258,19 +259,37 @@ function mapAppliance(row: Record<string, unknown>) {
   };
 }
 
-function requireUser(req: Request, res: Response, next: NextFunction) {
+async function requireUser(req: Request, res: Response, next: NextFunction) {
   const token = getTokenFromRequest(req.cookies, req.header('authorization'));
   if (!token) {
     res.status(401).json({ error: 'Usuário não autenticado' });
     return;
   }
+  let payload: ReturnType<typeof verifyAuthToken>;
   try {
-    const payload = verifyAuthToken(token);
-    req.userId = payload.sub;
-    next();
+    payload = verifyAuthToken(token);
   } catch {
     res.status(401).json({ error: 'Sessão inválida ou expirada' });
+    return;
   }
+  try {
+    // Redefinir a senha derruba as sessões abertas antes dela.
+    const revoked = await pool.query(
+      `SELECT 1 FROM users
+       WHERE id = $1 AND FLOOR(EXTRACT(EPOCH FROM password_changed_at)) > $2`,
+      [payload.sub, payload.iat ?? 0],
+    );
+    if (revoked.rows.length > 0) {
+      res.status(401).json({ error: 'Sessão inválida ou expirada' });
+      return;
+    }
+  } catch (e) {
+    console.error('[auth] Falha ao validar a sessão', e);
+    res.status(503).json({ error: 'Serviço indisponível. Tente novamente em instantes.' });
+    return;
+  }
+  req.userId = payload.sub;
+  next();
 }
 
 async function requireAdmin(req: Request, res: Response, next: NextFunction) {
@@ -549,6 +568,8 @@ app.post('/api/auth/login', loginRateLimiter, async (req, res) => {
   await pool.query('UPDATE users SET last_login_at = NOW() WHERE id = $1', [row.id]);
   sendAuthResponse(res, row);
 });
+
+app.use('/api/auth', createPasswordResetRouter(pool));
 
 app.post('/api/auth/logout', (_req, res) => {
   clearAuthCookie(res);

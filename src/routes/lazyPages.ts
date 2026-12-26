@@ -40,6 +40,8 @@ function lazyPage<T extends ComponentType<any>>(loader: () => Promise<{ default:
 export const ChooseRolePage = lazyPage(() => import('../pages/ChooseRolePage'));
 export const AuthPage = lazyPage(() => import('../components/AuthPage'));
 export const ClientAuthPage = lazyPage(() => import('../pages/cliente/ClientAuthPage'));
+export const ForgotPasswordPage = lazyPage(() => import('../pages/ForgotPasswordPage'));
+export const ResetPasswordPage = lazyPage(() => import('../pages/ResetPasswordPage'));
 
 // Layouts
 export const AppLayout = lazyPage(() => import('../components/layout/AppLayout'));
@@ -108,6 +110,8 @@ export function preloadRoute(pathname: string) {
     });
     return;
   }
+  if (startsWith(path, ROUTES.forgotPassword)) return void ForgotPasswordPage.preload();
+  if (startsWith(path, ROUTES.resetPassword)) return void ResetPasswordPage.preload();
   if (startsWith(path, ROUTES.client.login)) return void ClientAuthPage.preload();
 
   if (startsWith(path, ROUTES.client.home)) {

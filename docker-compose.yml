@@ -98,6 +98,8 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ENABLE_ADMIN_BOOTSTRAP: ${ENABLE_ADMIN_BOOTSTRAP:-false}
       ADMIN_BUSINESS_NAME: ${ADMIN_BUSINESS_NAME:-Gestão do Sistema}
+      # Base do link enviado no e-mail de recuperação de senha.
+      APP_URL: ${APP_URL:-}
       # E-mail (recuperação de conta). Coolify: defina nas variáveis do app.
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}

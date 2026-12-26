@@ -21,6 +21,8 @@ function getJwtSecret(): string {
 
 export interface AuthTokenPayload {
   sub: string;
+  /** Emissão em segundos (preenchido pelo jsonwebtoken). */
+  iat?: number;
 }
 
 export function signAuthToken(userId: string): string {

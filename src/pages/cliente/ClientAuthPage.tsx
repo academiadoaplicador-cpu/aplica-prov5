@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ClipboardList,
@@ -305,6 +305,14 @@ function ClientLoginForm({ onAuthenticated }: { onAuthenticated: (user: User) =>
             placeholder="••••••••"
             className={inputWithIconClass}
           />
+        </div>
+        <div className="mt-2 text-right">
+          <Link
+            to={`${ROUTES.forgotPassword}?perfil=cliente`}
+            className="text-sm font-medium text-emerald-400 hover:text-emerald-300"
+          >
+            Esqueci minha senha
+          </Link>
         </div>
       </div>
 

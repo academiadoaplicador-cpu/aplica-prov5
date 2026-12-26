@@ -2,6 +2,9 @@ export const ROUTES = {
   /** Escolha de perfil — porta de entrada de quem não tem sessão. */
   chooseRole: '/acessar',
   login: '/entrar',
+  forgotPassword: '/esqueci-senha',
+  /** Destino do link enviado por e-mail (token no fragmento `#token=`). */
+  resetPassword: '/redefinir-senha',
   dashboard: '/',
   costs: '/custos',
   automotive: '/automotivo',

@@ -134,6 +134,24 @@ export const databaseService = {
     return user;
   },
 
+  /** A resposta é a mesma exista ou não uma conta com o e-mail. */
+  requestPasswordReset: async (email: string): Promise<void> => {
+    await api('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  /** Troca a senha com o token do e-mail; encerra as sessões abertas da conta. */
+  resetPassword: async (token: string, password: string): Promise<User['role']> => {
+    const { role } = await api<{ role: User['role'] }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    });
+    setCachedUser(null);
+    return role;
+  },
+
   logout: async (): Promise<void> => {
     try {
       await api('/auth/logout', { method: 'POST' });

@@ -50,10 +50,12 @@ import {
   ClientProfilePage,
   CostsOverview,
   DashboardOverview,
+  ForgotPasswordPage,
   GuiaTecnicoPage,
   preloadRoute,
   ProfileView,
   RegionRequestsPage,
+  ResetPasswordPage,
   SupplierLayout,
   SupplierProfilePage,
   VehiclesPage,
@@ -103,6 +105,13 @@ export default function App() {
     <RouteErrorBoundary fullScreen>
       <Suspense fallback={<LoadingScreen />}>
         <Routes>
+          {/* Fora das rotas de visitante: o link do e-mail abre mesmo com sessão ativa. */}
+          <Route path={ROUTES.forgotPassword} element={<ForgotPasswordPage />} />
+          <Route
+            path={ROUTES.resetPassword}
+            element={<ResetPasswordPage onPasswordReset={() => setUser(null)} />}
+          />
+
           <Route element={<GuestRoute user={user} />}>
             <Route path={ROUTES.chooseRole} element={<ChooseRolePage />} />
             <Route

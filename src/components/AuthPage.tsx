@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ROUTES } from '../routes/paths';
 import { homeRouteFor } from '../routes/ProtectedRoute';
 import {
@@ -319,6 +319,14 @@ function LoginForm({
             aria-invalid={error ? true : undefined}
             className={inputWithIconClass}
           />
+        </div>
+        <div className="mt-2 text-right">
+          <Link
+            to={ROUTES.forgotPassword}
+            className="rounded-sm text-sm font-medium text-brand-400 hover:text-brand-300 hover:underline underline-offset-4"
+          >
+            Esqueci minha senha
+          </Link>
         </div>
       </Field>
 

@@ -15,6 +15,20 @@ export const loginRateLimiter = rateLimit({
   message: { error: 'Muitas tentativas. Tente novamente em alguns minutos.' },
 });
 
+/** Limita pedidos de recuperação de senha por IP+e-mail. */
+export const forgotPasswordRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => {
+    const email =
+      typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    return `${ipKeyGenerator(req.ip || '')}:${email}`;
+  },
+  message: { error: 'Muitos pedidos de recuperação. Tente novamente em alguns minutos.' },
+});
+
 /** Limita cadastros por IP para mitigar spam de contas. */
 export const registerRateLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
