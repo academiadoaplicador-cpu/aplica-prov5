@@ -39,6 +39,7 @@ import {
   PASSWORD_RULES,
 } from '../lib/password';
 import BrandLogo from './BrandLogo';
+import PasswordInput from './PasswordInput';
 import { compressImageFile } from '../lib/compressImage';
 import { AddressFields } from './AddressFields';
 import { PhoneInput, phoneValueFromStored, isValidNationalPhone } from './PhoneInput';
@@ -307,9 +308,8 @@ function LoginForm({
       <Field label="Senha" htmlFor="login-password">
         <div className="relative">
           <Lock className={inputIconClass} size={16} />
-          <input
+          <PasswordInput
             id="login-password"
-            type="password"
             required
             minLength={6}
             autoComplete="current-password"
@@ -537,9 +537,8 @@ function RegisterWizard({
             <Field label="Senha" htmlFor="reg-password">
               <div className="relative">
                 <Lock className={inputIconClass} size={16} />
-                <input
+                <PasswordInput
                   id="reg-password"
-                  type="password"
                   required
                   minLength={PASSWORD_MIN_LENGTH}
                   value={password}
@@ -558,9 +557,8 @@ function RegisterWizard({
             <Field label="Confirmar senha" htmlFor="reg-password-confirm">
               <div className="relative">
                 <Lock className={inputIconClass} size={16} />
-                <input
+                <PasswordInput
                   id="reg-password-confirm"
-                  type="password"
                   required
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}

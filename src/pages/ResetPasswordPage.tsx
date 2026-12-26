@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import AuthRecoveryShell from '../components/AuthRecoveryShell';
+import PasswordInput from '../components/PasswordInput';
 import { Alert, Button, buttonClass, inputClass, labelClass } from '../components/ui';
 import { checkPasswordRequirements, getPasswordValidationMessage, PASSWORD_RULES } from '../lib/password';
 import { cn } from '../lib/utils';
@@ -83,15 +84,16 @@ export default function ResetPasswordPage({ onPasswordReset }: ResetPasswordPage
           <label htmlFor="reset-password" className={labelClass}>
             Nova senha
           </label>
-          <input
-            id="reset-password"
-            type="password"
-            autoComplete="new-password"
-            autoFocus
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className={inputClass}
-          />
+          <div className="relative">
+            <PasswordInput
+              id="reset-password"
+              autoComplete="new-password"
+              autoFocus
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className={inputClass}
+            />
+          </div>
           <ul className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1">
             {PASSWORD_RULES.map(({ id, label }) => (
               <li
@@ -108,14 +110,15 @@ export default function ResetPasswordPage({ onPasswordReset }: ResetPasswordPage
           <label htmlFor="reset-password-confirm" className={labelClass}>
             Confirmar nova senha
           </label>
-          <input
-            id="reset-password-confirm"
-            type="password"
-            autoComplete="new-password"
-            value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
-            className={inputClass}
-          />
+          <div className="relative">
+            <PasswordInput
+              id="reset-password-confirm"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              className={inputClass}
+            />
+          </div>
         </div>
         <Button type="submit" variant="primary" size="lg" fullWidth loading={loading}>
           {loading ? 'Salvando…' : 'Salvar nova senha'}

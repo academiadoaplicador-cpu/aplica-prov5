@@ -28,6 +28,7 @@ import {
 import { PhoneInput, phoneValueFromStored, isValidNationalPhone } from '../../components/PhoneInput';
 import { COUNTRY_PHONE_LIST } from '../../constants/countries';
 import BrandLogo from '../../components/BrandLogo';
+import PasswordInput from '../../components/PasswordInput';
 import { cn } from '../../lib/utils';
 
 const inputClass =
@@ -296,9 +297,8 @@ function ClientLoginForm({ onAuthenticated }: { onAuthenticated: (user: User) =>
         </label>
         <div className="relative">
           <Lock size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-600" />
-          <input
+          <PasswordInput
             id="client-login-password"
-            type="password"
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -479,9 +479,8 @@ function ClientRegisterForm({ onAuthenticated }: { onAuthenticated: (user: User)
         </label>
         <div className="relative">
           <Lock size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-600" />
-          <input
+          <PasswordInput
             id="client-password"
-            type="password"
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
